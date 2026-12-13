@@ -16,6 +16,7 @@ import {
   MEADOW_TREE_TRUNK_RADIUS,
   RIVER_HALF_WIDTH,
   SLIME_CARGO_MINERALS,
+  SLIME_CRITICAL_ENERGY,
   worldToFogIndex,
 } from "./gameConfig";
 import { BIOME_NATIVE_ELEMENTS, getBiomeSettlementStatuses, SETTLEMENT_BIOME_IDS } from "./restoration";
@@ -491,14 +492,15 @@ describe("Biosfera Viscosa open-world simulation", () => {
     const challenger = state.slimes.find((s) => s.id === "col-1")!;
     const wild = state.slimes.find((s) => s.id === "wild-fire-1")!;
     state.slimes = [challenger, wild];
-    challenger.x = 2;
+    challenger.x = 18;
     challenger.y = 10;
     challenger.targetX = challenger.x;
     challenger.targetY = challenger.y;
     challenger.order = "idle";
     challenger.orderTargetId = null;
-    wild.x = 4;
+    wild.x = 20;
     wild.y = 10;
+    wild.energy = SLIME_CRITICAL_ENERGY - 0.2;
     wild.homeX = wild.x;
     wild.homeY = wild.y;
     wild.targetX = wild.x;
@@ -522,6 +524,8 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(wild.faction).toBe("colony");
     expect(state.tamedCount).toBeGreaterThanOrEqual(1);
     expect(wild.tameProgress).toBe(1);
+    expect(wild.order).toBe("return-home");
+    expect(wild.orderTargetId).toBe(state.domes.find((dome) => dome.built)!.id);
     const recruitEntry = state.journal.find((entry) => entry.category === "recruitment" && entry.specimenId === wild.id);
     expect(recruitEntry).toMatchObject({
       category: "recruitment",
@@ -557,16 +561,13 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(wild.tameProgress).toBeGreaterThan(0);
   });
 
-  it("supports the in-game recruit-first then targeted-feed sequence", () => {
+  it("supports the in-game bait-first then recruit sequence", () => {
     const state = createInitialState();
     const scout = state.slimes.find((slime) => slime.id === "col-3")!;
     const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
     const target = { x: wild.x, y: wild.y };
     const groundPoint = { x: wild.x + 3, y: wild.y + 3 };
 
-    updateSimulation(state, { ...idle, rightClickAt: target }, DT);
-    expect(scout.order).toBe("seek-slime");
-    expect(scout.orderTargetId).toBe(wild.id);
     updateSimulation(state, { ...idle, modeSelected: "feed", leftActionAt: groundPoint }, DT);
     expect(state.droppedFood.length).toBeGreaterThan(0);
     expect(state.commandMode).toBe("command");
@@ -575,10 +576,35 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(wild.socialCooldown).toBeGreaterThan(5.9);
     expect(state.message).toContain("está calmado");
 
+    updateSimulation(state, { ...idle, rightClickAt: target }, DT);
+    expect(scout.order).toBe("seek-slime");
+    expect(scout.orderTargetId).toBe(wild.id);
+
     for (let i = 0; i < 360; i += 1) updateSimulation(state, idle, DT);
 
     expect(wild.tameProgress).toBeGreaterThan(0);
     expect(state.projectiles).toHaveLength(0);
+  });
+
+  it("reserves recruitment bait for the selected wild slime", () => {
+    const state = createInitialState();
+    const colony = state.slimes.find((slime) => slime.id === "col-1")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    state.slimes = [colony, wild];
+    colony.x = wild.x = 20;
+    colony.y = wild.y = 10;
+    colony.targetX = wild.targetX = 20;
+    colony.targetY = wild.targetY = 10;
+    colony.decisionTimer = wild.decisionTimer = 100;
+
+    updateSimulation(state, {
+      ...idle,
+      modeSelected: "feed",
+      leftActionAt: { x: 20, y: 10 },
+    }, DT);
+
+    expect(state.droppedFood[0].targetSlimeId).toBe(wild.id);
+    expect(state.droppedFood[0].amount).toBeCloseTo(180 - 12 * DT, 1);
   });
 
   it("draws a wild slime to dropped nectar before its idle decision timer expires", () => {

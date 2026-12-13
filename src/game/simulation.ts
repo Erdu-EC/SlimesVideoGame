@@ -24,6 +24,7 @@ import {
   MAX_SLIMES,
   RIVER_HALF_WIDTH,
   SLIME_CARGO_MINERALS,
+  SLIME_CRITICAL_ENERGY,
   SLIME_GROWTH_RATE,
   SLIME_GROWTH_SCALE_RANGE,
   SLIME_MIN_GROWTH_SCALE,
@@ -561,6 +562,7 @@ function dropFood(state: GameState, pt: WorldPoint): void {
     x: dropPoint.x,
     y: dropPoint.y,
     amount: 180,
+    targetSlimeId: nearbyWild?.id,
   });
   if (nearbyWild) {
     nearbyWild.socialCooldown = Math.max(nearbyWild.socialCooldown, 6);
@@ -1163,7 +1165,9 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
     } else {
       if ((s.reaction !== "hurt" && s.reaction !== "chilled") || s.reactionTime <= 0) {
         const d = dist(s.x, s.y, target.x, target.y);
-        const fedNearby = state.droppedFood.some((f) => f.amount > 0 && dist(f.x, f.y, target.x, target.y) < 12);
+        const fedNearby = state.droppedFood.some((f) =>
+          f.amount > 0 && (!f.targetSlimeId || f.targetSlimeId === target.id) && dist(f.x, f.y, target.x, target.y) < 12,
+        );
         const calmedByElement = (target.element === "fire" && s.element === "ice")
           || (target.element === "acid" && s.consistency === "shield");
 
@@ -1226,7 +1230,9 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
 
   if (s.faction === "wild" && (s.order === "idle" || s.order === "wander")) {
     const bait = state.droppedFood
-      .filter((food) => food.amount > 0 && dist(food.x, food.y, s.x, s.y) < 12)
+      .filter((food) =>
+        food.amount > 0 && (!food.targetSlimeId || food.targetSlimeId === s.id) && dist(food.x, food.y, s.x, s.y) < 12,
+      )
       .sort((a, b) => dist(a.x, a.y, s.x, s.y) - dist(b.x, b.y, s.x, s.y))[0];
     if (bait) {
       s.order = "wander";
@@ -1250,7 +1256,9 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
     s.decisionCount += 1;
     // Check nearby dropped food
     const food = state.droppedFood
-      .filter((f) => f.amount > 0 && dist(f.x, f.y, s.x, s.y) < 9.5)
+      .filter((f) =>
+        f.amount > 0 && (!f.targetSlimeId || f.targetSlimeId === s.id) && dist(f.x, f.y, s.x, s.y) < 9.5,
+      )
       .sort((a, b) => dist(a.x, a.y, s.x, s.y) - dist(b.x, b.y, s.x, s.y))[0];
     if (food) {
       s.order = "wander";
@@ -1308,7 +1316,7 @@ function moveSlime(state: GameState, s: SlimeState, delta: number): void {
 
 function consumeDroppedFood(state: GameState, s: SlimeState, delta: number): void {
   for (const food of state.droppedFood) {
-    if (food.amount <= 0 || dist(food.x, food.y, s.x, s.y) > 1.35) continue;
+    if (food.amount <= 0 || (food.targetSlimeId && food.targetSlimeId !== s.id) || dist(food.x, food.y, s.x, s.y) > 1.35) continue;
     const eat = Math.min(food.amount, 12 * delta);
     food.amount -= eat;
     s.growth = Math.min(1, s.growth + delta * 0.03);
@@ -1500,19 +1508,26 @@ function tameSlime(state: GameState, wild: SlimeState): void {
   if (wild.faction === "colony") return;
   wild.faction = "colony";
   wild.tameProgress = 1;
-  wild.order = "idle";
-  wild.orderTargetId = null;
   wild.reaction = "tamed";
   wild.reactionTime = 2.0;
-  wild.homeX = wild.x;
-  wild.homeY = wild.y;
+  const retreating = wild.energy < SLIME_CRITICAL_ENERGY && state.domes.some((dome) => dome.built);
+  if (retreating) {
+    sendSlimeHome(state, wild);
+  } else {
+    wild.order = "idle";
+    wild.orderTargetId = null;
+    wild.homeX = wild.x;
+    wild.homeY = wild.y;
+  }
   state.tamedCount += 1;
   revealFog(state, wild.x, wild.y, wild.element === "glow" ? 12 : 8.5);
   spawnBurst(state, wild.x, wild.y, "tame", ELEMENT_COLORS[wild.element]);
   logLaw(
     state,
     `tame-${wild.element}`,
-    `¡Un slime salvaje de ${wild.label} se ha unido a tu colonia!`,
+    retreating
+      ? `¡${wild.label} se une agotado y se repliega hacia la biocúpula!`
+      : `¡Un slime salvaje de ${wild.label} se ha unido a tu colonia!`,
     {
       category: "recruitment",
       location: wild,

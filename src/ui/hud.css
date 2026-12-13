@@ -88,9 +88,17 @@
 
 .bv-top-left.is-compact .bv-stats,
 .bv-top-left.is-compact .bv-progress,
-.bv-top-left.is-compact .bv-mission-guidance,
 .bv-top-left.is-compact .bv-campaign-details {
   display: none;
+}
+
+.bv-top-left.is-compact .bv-mission-guidance {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 9px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .bv-top-left:not(.is-compact) {
@@ -665,7 +673,8 @@
 .bv-journal-search:focus-visible,
 .bv-journal-filter:focus-visible,
 .bv-journal-locate:focus-visible,
-.bv-species-locate:focus-visible {
+.bv-species-locate:focus-visible,
+.bv-specimen-diary:focus-visible {
   border-color: var(--mint);
   outline: 2px solid rgb(108 240 184 / 55%);
   outline-offset: 1px;
@@ -1023,8 +1032,63 @@
   overflow-wrap: anywhere;
 }
 
+.bv-specimen-list {
+  display: grid;
+  margin-top: 6px;
+  gap: 5px;
+}
+
+.bv-specimen-row {
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 7px;
+  background: rgb(0 0 0 / 13%);
+}
+
+.bv-specimen-heading,
+.bv-specimen-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.bv-specimen-label {
+  min-width: 0;
+  color: var(--text);
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.bv-specimen-faction {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.bv-specimen-faction.is-colony {
+  color: var(--mint);
+}
+
+.bv-specimen-status,
+.bv-specimen-empty {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.bv-specimen-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
 .bv-species-locate,
-.bv-journal-locate {
+.bv-journal-locate,
+.bv-specimen-diary {
   min-height: 27px;
   margin-top: 6px;
   padding: 4px 8px;
@@ -1037,7 +1101,8 @@
 }
 
 .bv-species-locate:hover,
-.bv-journal-locate:hover:not(:disabled) {
+.bv-journal-locate:hover:not(:disabled),
+.bv-specimen-diary:hover {
   background: rgb(108 240 184 / 17%);
 }
 

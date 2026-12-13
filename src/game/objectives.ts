@@ -4,6 +4,7 @@ import {
   DOME_BUILD_CREW_SIZE,
   DOME_SAFE_RADIUS,
   ELEMENT_LABELS,
+  SLIME_CRITICAL_ENERGY,
   worldToFogIndex,
 } from "./gameConfig";
 import type { GameState, WorldPoint } from "./model";
@@ -26,7 +27,7 @@ export interface CampaignObjective {
 export function getCampaignObjective(state: GameState): CampaignObjective {
   const stranded = state.slimes.filter((slime) =>
     slime.faction === "colony" &&
-    slime.energy < 0.45 &&
+    slime.energy < SLIME_CRITICAL_ENERGY &&
     !state.domes.some((dome) => dome.built && distance(slime, dome) <= DOME_SAFE_RADIUS),
   );
   if (stranded.length > 0) {
@@ -114,7 +115,7 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
     return {
       stage: "recruit",
       title: `Recluta ${ELEMENT_LABELS[wildSlime.element]} para ${nextStatus.name}`,
-      guidance: `Este espécimen ya está registrado. Haz clic derecho para asignar un reclutador; después pulsa 2 y ofrece néctar al objetivo. La confianza parcial persiste si se agota el cebo.`,
+      guidance: `Pulsa 2 cerca del salvaje para calmarlo; clic derecho para asignar un reclutador. Retira con 5 si baja su energía.`,
       current: wildSlime.tameProgress,
       target: 1,
       progressLabel: "confianza",

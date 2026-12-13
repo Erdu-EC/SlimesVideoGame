@@ -12,6 +12,9 @@ describe("opening campaign objective", () => {
     expect(state.explored[worldToFogIndex(wildFire.x, wildFire.y).index]).toBe(1);
     expect(objective.stage).toBe("recruit");
     expect(objective.targetPoint).toEqual({ x: wildFire.x, y: wildFire.y });
+    expect(objective.guidance).toContain("Pulsa 2");
+    expect(objective.guidance).toContain("calmarlo");
+    expect(objective.guidance).toContain("Retira con 5");
   });
 
   it("keeps the recruitment objective when the observed specimen moves beyond explored fog", () => {

@@ -17,6 +17,7 @@ export const FOG_ROWS = 58;
 export const MAX_SLIMES = 42;
 export const MAX_PATCHES = 110;
 export const MAX_DROPPED_FOOD = 16;
+export const SLIME_CRITICAL_ENERGY = 0.45;
 
 export const FEED_COST_NUTRIENTS = 6;
 export const BREED_COST_NUTRIENTS = 15;

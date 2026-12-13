@@ -219,6 +219,12 @@ export interface BarrierState extends WorldPoint {
   cleared: boolean;
 }
 
+export interface DroppedFood extends WorldPoint {
+  id: string;
+  amount: number;
+  targetSlimeId?: string;
+}
+
 export interface GameState {
   slimes: SlimeState[];
   domes: BiocupolaState[];
@@ -229,7 +235,7 @@ export interface GameState {
   patches: EnvironmentPatch[];
   bursts: ReactionBurst[];
   projectiles: CombatProjectile[];
-  droppedFood: (WorldPoint & { id: string; amount: number })[];
+  droppedFood: DroppedFood[];
   explored: Uint8Array;
   exploredCount: number;
   commandMode: CommandMode;

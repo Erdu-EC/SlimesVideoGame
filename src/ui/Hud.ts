@@ -66,7 +66,7 @@ const ORDER_LABELS: Record<GameState["slimes"][number]["order"], string> = {
 };
 
 type FieldSection = "journal" | "roster" | "species";
-type JournalFilter = "all" | "species" | "locations" | "expedition";
+type JournalFilter = "all" | "species" | "locations" | "expedition" | "specimen";
 
 const FIELD_SECTIONS: readonly { id: FieldSection; icon: string; label: string; title: string }[] = [
   { id: "journal", icon: "▤", label: "Diario", title: "Diario de campo" },
@@ -79,6 +79,7 @@ const JOURNAL_FILTERS: readonly { id: JournalFilter; label: string }[] = [
   { id: "species", label: "Especies" },
   { id: "locations", label: "Lugares" },
   { id: "expedition", label: "Expedición" },
+  { id: "specimen", label: "Ejemplar" },
 ];
 
 const JOURNAL_CATEGORY_LABELS: Readonly<Record<JournalCategory, string>> = {
@@ -99,6 +100,7 @@ function journalMatchesFilter(entry: GameState["journal"][number], filter: Journ
   if (filter === "all") return true;
   if (filter === "species") return category === "species";
   if (filter === "locations") return category === "location";
+  if (filter === "specimen") return true;
   return category !== "species" && category !== "location";
 }
 
@@ -169,6 +171,7 @@ export class Hud {
   private activeObjective: ReturnType<typeof getCampaignObjective> | null = null;
   private activeFieldSection: FieldSection | null = null;
   private activeJournalFilter: JournalFilter = "all";
+  private activeJournalSpecimenId: string | null = null;
 
   constructor(
     container: HTMLElement,
@@ -311,10 +314,14 @@ export class Hud {
     for (const filter of JOURNAL_FILTERS) {
       const button = el("button", "bv-journal-filter", filter.label);
       button.type = "button";
+      button.disabled = filter.id === "specimen";
       button.setAttribute("aria-pressed", String(filter.id === this.activeJournalFilter));
       button.addEventListener("click", () => {
+        if (filter.id === "specimen" && !this.activeJournalSpecimenId) return;
+        if (filter.id !== "specimen") this.activeJournalSpecimenId = null;
         this.activeJournalFilter = filter.id;
         for (const [id, filterButton] of this.journalFilterButtons) {
+          filterButton.disabled = id === "specimen" && !this.activeJournalSpecimenId;
           filterButton.setAttribute("aria-pressed", String(id === this.activeJournalFilter));
         }
         if (this.lastState) this.renderJournal(this.lastState);
@@ -417,7 +424,7 @@ export class Hud {
         icon: "✦",
         label: "Alimentar",
         cost: `${FEED_COST_NUTRIENTS} Nutr.`,
-        title: "Haz clic derecho en un salvaje para asignar un reclutador; luego pulsa 2 para alimentar a ese objetivo.",
+        title: "Pulsa 2 y haz clic cerca del salvaje para calmarlo; después haz clic derecho en él para asignar un reclutador.",
       },
       { mode: "build-dome", key: "3", icon: "⌂", label: "Biocúpula", cost: `${DOME_BUILD_COST_MINERALS} Min.`, title: "Construye en una plaza explorada; requiere dos slimes de colonia cerca." },
       { key: "4", icon: "⊕", label: "Criar", cost: `${BREED_COST_NUTRIENTS} Nutr.`, action: () => this.onBreed() },
@@ -785,20 +792,58 @@ export class Hud {
         }).join(" × ");
         entry.append(el("p", "bv-species-meta", `Linaje: ${parents}`));
       }
-      const representative = colonySpecimens[0] ?? specimens[0];
-      const locate = el("button", "bv-species-locate", representative
-        ? colonySpecimens.length > 0 ? "⌖ Localizar y seleccionar" : "⌖ Localizar ejemplar"
-        : "Ejemplar no presente en el mapa");
-      locate.type = "button";
-      locate.disabled = !representative;
-      locate.addEventListener("click", () => {
-        if (!representative) return;
-        if (representative.faction === "colony") this.onSelectSlimes([representative.id], "replace");
-        this.onMinimapJump({ x: representative.x, y: representative.y });
-      });
-      entry.append(locate);
+      const specimenList = el("div", "bv-specimen-list");
+      if (specimens.length === 0) {
+        specimenList.append(el("p", "bv-specimen-empty", "No hay ejemplares presentes en el mapa."));
+      }
+      for (const specimen of specimens) {
+        const row = el("article", "bv-specimen-row");
+        const heading = el("div", "bv-specimen-heading");
+        heading.append(
+          el("strong", "bv-specimen-label", specimen.label),
+          el("span", specimen.faction === "colony" ? "bv-specimen-faction is-colony" : "bv-specimen-faction",
+            specimen.faction === "colony" ? "Colonia" : "Salvaje"),
+        );
+        row.append(
+          heading,
+          el("p", "bv-specimen-status",
+            `ID ${specimen.id} · ${ORDER_LABELS[specimen.order]} · Energía ${Math.round(specimen.energy * 100)}% · Carga ${Math.floor(specimen.cargoMinerals)}/${SLIME_CARGO_MINERALS} Min.`,
+          ),
+        );
+        const actions = el("div", "bv-specimen-actions");
+        const locate = el("button", "bv-species-locate",
+          specimen.faction === "colony" ? "⌖ Localizar y seleccionar" : "⌖ Localizar",
+        );
+        locate.type = "button";
+        locate.addEventListener("click", () => this.focusSpecimen(specimen));
+        const diary = el("button", "bv-specimen-diary", "▤ Diario individual");
+        diary.type = "button";
+        diary.addEventListener("click", () => this.openSpecimenJournal(state, specimen));
+        actions.append(locate, diary);
+        row.append(actions);
+        specimenList.append(row);
+      }
+      entry.append(specimenList);
       this.speciesList.append(entry);
     }
+  }
+
+  private focusSpecimen(specimen: GameState["slimes"][number]): void {
+    if (specimen.faction === "colony") this.onSelectSlimes([specimen.id], "replace");
+    this.onMinimapJump({ x: specimen.x, y: specimen.y });
+  }
+
+  private openSpecimenJournal(state: GameState, specimen: GameState["slimes"][number]): void {
+    this.activeJournalSpecimenId = specimen.id;
+    this.activeJournalFilter = "specimen";
+    this.journalSearch.value = "";
+    for (const [id, button] of this.journalFilterButtons) {
+      button.disabled = id === "specimen" && !this.activeJournalSpecimenId;
+      button.setAttribute("aria-pressed", String(id === this.activeJournalFilter));
+    }
+    this.setFieldSection("journal");
+    this.renderJournal(state);
+    this.journalFilterButtons.get("specimen")?.focus();
   }
 
   private updateJournal(state: GameState): void {
@@ -814,6 +859,7 @@ export class Hud {
     const query = this.journalSearch.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
     const entries = [...state.journal].reverse().filter((entry) => {
       if (!journalMatchesFilter(entry, this.activeJournalFilter)) return false;
+      if (this.activeJournalFilter === "specimen" && entry.specimenId !== this.activeJournalSpecimenId) return false;
       const category = journalCategory(entry);
       const searchText = `${entry.text} ${JOURNAL_CATEGORY_LABELS[category]}`
         .normalize("NFD")
@@ -821,8 +867,10 @@ export class Hud {
         .toLocaleLowerCase("es");
       return searchText.includes(query);
     });
-    this.journalSummary.textContent =
-      `${entries.length} de ${state.journal.length} entradas · archivo de campo`;
+    const activeSpecimen = state.slimes.find((slime) => slime.id === this.activeJournalSpecimenId);
+    this.journalSummary.textContent = this.activeJournalFilter === "specimen" && activeSpecimen
+      ? `Diario de ${activeSpecimen.label} · ${entries.length} anotaciones`
+      : `${entries.length} de ${state.journal.length} entradas · archivo de campo`;
     this.logList.replaceChildren();
 
     if (entries.length === 0) {
@@ -831,6 +879,8 @@ export class Hud {
         "bv-journal-empty",
         state.journal.length === 0
           ? "Sin anotaciones. Explora, recluta o regresa con una carga para empezar el diario."
+          : this.activeJournalFilter === "specimen"
+            ? "Aún no hay eventos registrados para este slime. Sus hallazgos, reclutamientos y entregas aparecerán aquí."
           : "No hay entradas con este filtro. Prueba otra búsqueda o categoría.",
       ));
       return;
