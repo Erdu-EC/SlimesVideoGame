@@ -43,17 +43,22 @@ hud.update(state, world.getCameraTarget());
 function frame(time: number): void {
   const dt = prevTime === 0 ? 0 : Math.min((time - prevTime) / 1000, MAX_FRAME);
   prevTime = time;
-  acc += dt;
-  while (acc >= FIXED_STEP) {
-    updateSimulation(state, input.read(), FIXED_STEP);
-    world.setCommandMode(state.commandMode);
+  if (document.visibilityState === "visible") {
+    acc += dt;
+    while (acc >= FIXED_STEP) {
+      updateSimulation(state, input.read(), FIXED_STEP);
+      world.setCommandMode(state.commandMode);
+      input.consumeTransientEvents();
+      acc -= FIXED_STEP;
+    }
+    hudAcc += dt;
+    if (hudAcc >= 0.1) {
+      hudAcc %= 0.1;
+      hud.update(state, world.getCameraTarget());
+    }
+  } else {
+    acc = 0;
     input.consumeTransientEvents();
-    acc -= FIXED_STEP;
-  }
-  hudAcc += dt;
-  if (hudAcc >= 0.1) {
-    hudAcc %= 0.1;
-    hud.update(state, world.getCameraTarget());
   }
   world.render(state, dt);
   raf = window.requestAnimationFrame(frame);

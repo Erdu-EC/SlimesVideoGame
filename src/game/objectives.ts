@@ -4,6 +4,7 @@ import {
   DOME_BUILD_CREW_SIZE,
   DOME_SAFE_RADIUS,
   ELEMENT_LABELS,
+  RECRUITMENT_BAIT_CALM_SECONDS,
   SLIME_CRITICAL_ENERGY,
   worldToFogIndex,
 } from "./gameConfig";
@@ -27,7 +28,15 @@ export interface CampaignObjective {
 export function getCampaignObjective(state: GameState): CampaignObjective {
   const stranded = state.slimes.filter((slime) =>
     slime.faction === "colony" &&
+    slime.order !== "return-home" &&
     slime.energy < SLIME_CRITICAL_ENERGY &&
+    !state.domes.some((dome) =>
+      !dome.built &&
+      state.minerals >= dome.costMinerals &&
+      state.slimes.some((crewMember) =>
+        crewMember.faction === "colony" && distance(crewMember, dome) <= DOME_BUILD_CREW_RADIUS,
+      ),
+    ) &&
     !state.domes.some((dome) => dome.built && distance(slime, dome) <= DOME_SAFE_RADIUS),
   );
   if (stranded.length > 0) {
@@ -115,7 +124,7 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
     return {
       stage: "recruit",
       title: `Recluta ${ELEMENT_LABELS[wildSlime.element]} para ${nextStatus.name}`,
-      guidance: `Pulsa 2 cerca del salvaje para calmarlo; clic derecho para asignar un reclutador. Retira con 5 si baja su energía.`,
+      guidance: `Acércate primero a ${wildSlime.label} con clic derecho sobre el suelo. Ya a pocos pasos, pulsa 2 junto a él y haz clic derecho sobre su sprite; el néctar calma ${RECRUITMENT_BAIT_CALM_SECONDS} s. Retira con 5 si baja su energía.`,
       current: wildSlime.tameProgress,
       target: 1,
       progressLabel: "confianza",
@@ -126,7 +135,7 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
 
   if (!dome.built) {
     if (state.minerals < dome.costMinerals) {
-      const home = state.domes.find((candidate) => candidate.built)!;
+      const home = getActiveRefuge(state);
       const carriedMinerals = state.slimes.reduce((total, slime) => total + slime.cargoMinerals, 0);
       if (state.minerals + carriedMinerals >= dome.costMinerals && carriedMinerals > 0) {
         const carriers = state.slimes.filter((slime) => slime.cargoMinerals > 0);
@@ -167,14 +176,14 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
       };
     }
 
-    if (!isExplored(state, dome)) {
+    if (!isSiteDiscovered(state, dome)) {
       const teamHint = nativeColony
         ? `Selecciona a ${nativeColony.label} y añade un explorador con Mayús+clic.`
         : "Busca una criatura nativa en el hábitat.";
       return {
         stage: "explore-biome",
         title: `Explora un hábitat: ${nextStatus.name}`,
-        guidance: `${hazard} ${teamHint} Envía el equipo a la plaza y pulsa 5 para retirarlo antes del agotamiento.`,
+        guidance: `${hazard} ${teamHint} Una cuadrilla puede erosionar el derrumbe lentamente; usa 5 para retirarte antes del agotamiento.`,
         current: 0,
         target: 1,
         progressLabel: "plaza descubierta",
@@ -188,7 +197,7 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
         stage: wildSlime ? "recruit" : "explore-biome",
         title: wildSlime ? `Recluta un slime de ${nativeLabels}` : `Busca afinidades: ${nativeLabels}`,
         guidance: wildSlime
-          ? `Primero deja néctar cerca (tecla 2), luego clic derecho al salvaje para asignar un reclutador; pueden hacer falta varias raciones. Confianza: ${Math.round(wildSlime.tameProgress * 100)}%.`
+          ? `Acércate primero a ${wildSlime.label}; al llegar, pulsa 2 junto a él y haz clic derecho para iniciar el vínculo. Confianza: ${Math.round(wildSlime.tameProgress * 100)}%.`
           : `Busca criaturas de afinidad ${nativeLabels} en el hábitat. ${hazard}`,
         current: wildSlime?.tameProgress ?? 0,
         target: 1,
@@ -231,7 +240,7 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
       return {
         stage: "escort",
         title: `Asegura a ${nativeColony.label} en el puesto`,
-        guidance: `Mantén al slime afín dentro del radio seguro de ${dome.name}; ${hazard}`,
+        guidance: `Selecciona a ${nativeColony.label} y haz clic derecho en ${dome.name}; espera dentro del radio seguro hasta que se adapte. La tecla 5 vuelve al refugio construido más cercano. ${hazard}`,
         current: 0,
         target: 1,
         progressLabel: "colonia adaptada",
@@ -299,8 +308,29 @@ function isExplored(state: GameState, point: WorldPoint): boolean {
   return state.explored[worldToFogIndex(point.x, point.y).index] === 1;
 }
 
+function isSiteDiscovered(state: GameState, dome: WorldPoint): boolean {
+  return isExplored(state, dome) || state.slimes.some((slime) =>
+    slime.faction === "colony" && distance(slime, dome) <= DOME_SAFE_RADIUS,
+  );
+}
+
 function distance(a: WorldPoint, b: WorldPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function getActiveRefuge(state: GameState): GameState["domes"][number] {
+  const builtDomes = state.domes.filter((dome) => dome.built);
+  const selectedCrew = state.slimes.filter((slime) => slime.faction === "colony" && slime.selected);
+  const activeCrew = selectedCrew.length > 0
+    ? selectedCrew
+    : state.slimes.filter((slime) => slime.faction === "colony");
+  if (activeCrew.length === 0) return builtDomes[0] ?? state.domes[0];
+
+  return [...builtDomes].sort((a, b) => {
+    const averageDistance = (dome: GameState["domes"][number]) =>
+      activeCrew.reduce((total, slime) => total + distance(slime, dome), 0) / activeCrew.length;
+    return averageDistance(a) - averageDistance(b);
+  })[0] ?? state.domes[0];
 }
 
 function distanceToNetwork(state: GameState, biomeId: string): number {
@@ -319,7 +349,7 @@ function describeHazard(biome: (typeof BIOME_ZONES)[number]): string {
     case "cold":
       return `Frío extremo (${Math.round(biome.baseTempC)}°C): Hielo resiste mejor; prepara el regreso.`;
     case "acid":
-      return "Charcas ácidas desgastan a la colonia; Ácido tolera mejor este hábitat.";
+      return "Charcas ácidas desgastan a la colonia; Ácido tolera mejor el hábitat y disuelve roca rápido.";
     case "darkness":
       return "La oscuridad reduce la visión; Luz Fría/Destello exploran con más alcance.";
     case "none":

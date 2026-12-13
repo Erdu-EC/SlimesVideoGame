@@ -20,6 +20,9 @@ export const MAX_DROPPED_FOOD = 16;
 export const SLIME_CRITICAL_ENERGY = 0.45;
 
 export const FEED_COST_NUTRIENTS = 6;
+export const RECRUITMENT_BAIT_AMOUNT = 48;
+export const RECRUITMENT_BAIT_CALM_SECONDS = 12;
+export const RECRUITMENT_BOND_RANGE = 6;
 export const BREED_COST_NUTRIENTS = 15;
 export const CROSS_COST_NUTRIENTS = 10;
 export const DOME_BUILD_COST_MINERALS = 25;

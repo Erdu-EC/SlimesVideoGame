@@ -6,6 +6,7 @@ import {
   getSlimeFluidity,
   getSlimeRestitution,
   getSlimeSoftness,
+  getSlimeThermalStress,
   getSlimeViscosity,
   getSlimeWaterBuoyancy,
 } from "./slimePhysics";
@@ -35,6 +36,31 @@ describe("slime physical properties", () => {
     expect(getSlimeViscosity(agile)).toBeLessThan(getSlimeViscosity(slow));
     expect(getSlimeViscosity({ ...agile, localTempC: -10 })).toBeGreaterThan(getSlimeViscosity(agile));
     expect(getSlimeViscosity({ ...agile, localTempC: 50 })).toBeLessThan(getSlimeViscosity(agile));
+  });
+
+  it("scales thermal stress with exposure severity and inherited tolerance", () => {
+    const warm = material({ localTempC: 40 });
+    const hot = material({ localTempC: 54 });
+    const heatResistant = material({
+      localTempC: 54,
+      genome: { ...material().genome, heatTolerance: 0.9 },
+    });
+    const cold = material({ localTempC: 3 });
+    const frozen = material({ localTempC: -16 });
+    const coldResistant = material({
+      localTempC: -16,
+      genome: { ...material().genome, coldTolerance: 0.9 },
+    });
+
+    expect(getSlimeThermalStress(material())).toBe(0);
+    expect(getSlimeThermalStress(warm)).toBeLessThan(getSlimeThermalStress(hot));
+    expect(getSlimeThermalStress(heatResistant)).toBeLessThan(getSlimeThermalStress(hot));
+    expect(getSlimeThermalStress(cold)).toBeLessThan(getSlimeThermalStress(frozen));
+    expect(getSlimeThermalStress(coldResistant)).toBeLessThan(getSlimeThermalStress(frozen));
+    expect(getSlimeThermalStress(material({
+      localTempC: 54,
+      genome: { ...material().genome, heatTolerance: 0.28 },
+    }))).toBeLessThanOrEqual(0.0022);
   });
 
   it("makes liquefied slime flow more and solidified slime deform less", () => {

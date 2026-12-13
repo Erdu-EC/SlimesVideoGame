@@ -10,6 +10,7 @@ import {
   FOG_COLS,
   FOG_ROWS,
   SLIME_CARGO_MINERALS,
+  SLIME_CRITICAL_ENERGY,
   WORLD_X_LIMIT,
   WORLD_Y_LIMIT,
   worldToFogIndex,
@@ -464,8 +465,8 @@ export class Hud {
     const pct = Math.round((state.exploredCount / (FOG_COLS * FOG_ROWS)) * 100);
 
     this.statsText.textContent =
-      `Colonia: ${colony} · Nutr.: ${Math.floor(state.nutrients)} · ` +
-      `Min.: ${Math.floor(state.minerals)} · Cúpulas: ${domesBuilt}/${state.domes.length} · ` +
+      `Nutr.: ${Math.floor(state.nutrients)} · Min.: ${Math.floor(state.minerals)} · ` +
+      `Colonia: ${colony} · Cúpulas: ${domesBuilt}/${state.domes.length} · ` +
       `Puestos: ${establishedCount}/${settlementTotal} · Expl.: ${pct}%`;
     this.exploreFill.style.width = `${pct}%`;
     this.updateRoster(state);
@@ -552,17 +553,17 @@ export class Hud {
     if (selected.length === 1) {
       const sel = selected[0];
       const roleTip: Record<string, string> = {
-        fire: "Derrite Muro de Hielo y evapora agua",
-        ice: "Congela el río para cruzar",
-        acid: "Disuelve Derrumbe Mineral y vetas 3×",
-        glow: "Despeja mucho más radio de niebla",
-        magma: "Derrite hielo y disuelve roca rápido",
-        flash: "Explorador veloz con gran visión",
+        fire: "Derrite hielo y erosiona roca",
+        ice: "Congela el río y erosiona roca",
+        acid: "Disuelve roca y veta 3×",
+        glow: "Gran radio de niebla · erosiona roca",
+        magma: "Derrite hielo y roca rápido",
+        flash: "Rápido y gran visión · erosiona roca",
         neutral: sel.consistency === "shield"
-          ? "Frena el río · Genoma resistente"
+          ? "Frena el río · erosiona roca"
           : sel.consistency === "slippery"
-            ? "Muy rápido · Genoma ágil"
-            : "Recolecta néctar y explora",
+            ? "Muy rápido · erosiona roca"
+            : "Recolecta néctar · erosiona roca",
       };
       this.unitCard.hidden = false;
       const task = this.describeOrder(state, sel);
@@ -691,9 +692,17 @@ export class Hud {
       .filter((slime) => slime.faction === "colony")
       .map((slime) => slime.speciesId)).size;
     this.speciesSummary.textContent =
-      `Atlas · ${records.length} especies · ${hybridCount} híbridos · ${colonySpeciesCount} en colonia` +
+      `Atlas · ${records.length} especies · ${hybridCount} híbridos · ${colonySpeciesCount} especies en colonia` +
       (filteredRecords.length === records.length ? "" : ` · ${filteredRecords.length} visibles`);
     this.speciesList.replaceChildren();
+    const breedingGuide = el("aside", "bv-species-recipes");
+    breedingGuide.append(
+      el("p", "bv-species-recipe-heading", "Descubrimientos genéticos"),
+      el("p", "bv-species-recipe", "Fuego + Gelatina acorazada → Magma"),
+      el("p", "bv-species-recipe", "Luz Fría + Gelatina ágil → Destello"),
+      el("p", "bv-species-recipe-note", "Selecciona ambos progenitores y pulsa 6 (10 nutrientes)."),
+    );
+    this.speciesList.append(breedingGuide);
 
     if (records.length === 0) {
       this.speciesList.append(el("p", "bv-species-empty", "Explora para observar y registrar especímenes."));
@@ -781,7 +790,7 @@ export class Hud {
       entry.append(el(
         "p",
         "bv-species-meta",
-        `Colonia ${colonySpecimens.length} · Salvajes observados ${wildSpecimens.length}`,
+        `Población registrada · Colonia ${colonySpecimens.length} · Fauna libre ${wildSpecimens.length}`,
       ));
       if (species.parentSpeciesIds.length > 0) {
         const parents = species.parentSpeciesIds.map((id) => {
@@ -792,45 +801,8 @@ export class Hud {
         }).join(" × ");
         entry.append(el("p", "bv-species-meta", `Linaje: ${parents}`));
       }
-      const specimenList = el("div", "bv-specimen-list");
-      if (specimens.length === 0) {
-        specimenList.append(el("p", "bv-specimen-empty", "No hay ejemplares presentes en el mapa."));
-      }
-      for (const specimen of specimens) {
-        const row = el("article", "bv-specimen-row");
-        const heading = el("div", "bv-specimen-heading");
-        heading.append(
-          el("strong", "bv-specimen-label", specimen.label),
-          el("span", specimen.faction === "colony" ? "bv-specimen-faction is-colony" : "bv-specimen-faction",
-            specimen.faction === "colony" ? "Colonia" : "Salvaje"),
-        );
-        row.append(
-          heading,
-          el("p", "bv-specimen-status",
-            `ID ${specimen.id} · ${ORDER_LABELS[specimen.order]} · Energía ${Math.round(specimen.energy * 100)}% · Carga ${Math.floor(specimen.cargoMinerals)}/${SLIME_CARGO_MINERALS} Min.`,
-          ),
-        );
-        const actions = el("div", "bv-specimen-actions");
-        const locate = el("button", "bv-species-locate",
-          specimen.faction === "colony" ? "⌖ Localizar y seleccionar" : "⌖ Localizar",
-        );
-        locate.type = "button";
-        locate.addEventListener("click", () => this.focusSpecimen(specimen));
-        const diary = el("button", "bv-specimen-diary", "▤ Diario individual");
-        diary.type = "button";
-        diary.addEventListener("click", () => this.openSpecimenJournal(state, specimen));
-        actions.append(locate, diary);
-        row.append(actions);
-        specimenList.append(row);
-      }
-      entry.append(specimenList);
       this.speciesList.append(entry);
     }
-  }
-
-  private focusSpecimen(specimen: GameState["slimes"][number]): void {
-    if (specimen.faction === "colony") this.onSelectSlimes([specimen.id], "replace");
-    this.onMinimapJump({ x: specimen.x, y: specimen.y });
   }
 
   private openSpecimenJournal(state: GameState, specimen: GameState["slimes"][number]): void {
@@ -869,7 +841,7 @@ export class Hud {
     });
     const activeSpecimen = state.slimes.find((slime) => slime.id === this.activeJournalSpecimenId);
     this.journalSummary.textContent = this.activeJournalFilter === "specimen" && activeSpecimen
-      ? `Diario de ${activeSpecimen.label} · ${entries.length} anotaciones`
+      ? `Diario de ${ELEMENT_LABELS[activeSpecimen.element]} ${CONSISTENCY_LABELS[activeSpecimen.consistency]} · ${activeSpecimen.id} · ${entries.length} anotaciones`
       : `${entries.length} de ${state.journal.length} entradas · archivo de campo`;
     this.logList.replaceChildren();
 
@@ -931,20 +903,28 @@ export class Hud {
     this.lastRosterSignature = signature;
     const selectedCount = colony.filter((slime) => slime.selected).length;
     const stranded = colony.filter((slime) =>
-      slime.energy < 0.45 && !state.domes.some((dome) => dome.built && Math.hypot(slime.x - dome.x, slime.y - dome.y) <= DOME_SAFE_RADIUS),
+      slime.order !== "return-home" &&
+      slime.energy < SLIME_CRITICAL_ENERGY &&
+      !state.domes.some((dome) => dome.built && Math.hypot(slime.x - dome.x, slime.y - dome.y) <= DOME_SAFE_RADIUS),
+    );
+    const returning = colony.filter((slime) =>
+      slime.order === "return-home" &&
+      !state.domes.some((dome) => dome.built && Math.hypot(slime.x - dome.x, slime.y - dome.y) <= DOME_SAFE_RADIUS),
     );
     this.rosterSummary.classList.toggle("is-warning", stranded.length > 0);
     this.rosterSummary.textContent = stranded.length > 0
       ? `Rescate pendiente · ${stranded.length} fuera de refugio · ${selectedCount}/${colony.length} seleccionados`
-      : `Equipo de campo · ${selectedCount}/${colony.length} seleccionados`;
+      : `Equipo de campo · ${selectedCount}/${colony.length} seleccionados` +
+        (returning.length > 0 ? ` · ${returning.length} regresando` : "");
     this.rosterList.replaceChildren();
 
     for (const slime of colony) {
+      const row = el("div", "bv-roster-entry");
       const item = el("button", "bv-roster-item");
       item.type = "button";
       item.classList.toggle("is-selected", slime.selected);
       item.style.setProperty("--slime-color", `#${ELEMENT_COLORS[slime.element].toString(16).padStart(6, "0")}`);
-      item.textContent = `${slime.selected ? "✓" : "○"} ${ELEMENT_LABELS[slime.element]} ${slime.consistency} · ` +
+      item.textContent = `${slime.selected ? "✓" : "○"} ${ELEMENT_LABELS[slime.element]} ${CONSISTENCY_LABELS[slime.consistency]} · #${slime.id} · ` +
         `${Math.round(slime.energy * 100)}% · ${this.describeOrder(state, slime)}`;
       item.title = `${getGenomeTraits(slime.genome).join(" · ")} · Carga ${Math.floor(slime.cargoMinerals)}/${SLIME_CARGO_MINERALS} minerales. ` +
         `Clic para seleccionar; Mayús+clic para añadir o quitar.`;
@@ -952,7 +932,25 @@ export class Hud {
         this.onSelectMode("command");
         this.onSelectSlimes([slime.id], event.shiftKey ? "toggle" : "replace");
       });
-      this.rosterList.append(item);
+
+      const actions = el("div", "bv-roster-actions");
+      const locate = el("button", "bv-roster-action", "⌖");
+      locate.type = "button";
+      locate.setAttribute("aria-label", `Localizar ${ELEMENT_LABELS[slime.element]} ${CONSISTENCY_LABELS[slime.consistency]} ${slime.id} en el mapa`);
+      locate.title = `Localizar ${ELEMENT_LABELS[slime.element]} ${CONSISTENCY_LABELS[slime.consistency]} ${slime.id} en el mapa`;
+      locate.addEventListener("click", () => {
+        this.onSelectMode("command");
+        this.onSelectSlimes([slime.id], "replace");
+        this.onMinimapJump({ x: slime.x, y: slime.y });
+      });
+      const diary = el("button", "bv-roster-action", "▤");
+      diary.type = "button";
+      diary.setAttribute("aria-label", `Diario de ${ELEMENT_LABELS[slime.element]} ${CONSISTENCY_LABELS[slime.consistency]} ${slime.id}`);
+      diary.title = `Ver eventos de ${ELEMENT_LABELS[slime.element]} ${CONSISTENCY_LABELS[slime.consistency]} ${slime.id}`;
+      diary.addEventListener("click", () => this.openSpecimenJournal(state, slime));
+      actions.append(locate, diary);
+      row.append(item, actions);
+      this.rosterList.append(row);
     }
   }
 

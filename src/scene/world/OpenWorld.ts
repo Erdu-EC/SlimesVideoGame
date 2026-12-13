@@ -526,6 +526,44 @@ export class OpenWorld {
     const base = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.3, 0.4, 24), new THREE.MeshStandardMaterial({ color: 0x5d574c, roughness: 0.9 }));
     base.position.y = 0.1;
     built.add(base);
+    const habitat = new THREE.Group();
+    habitat.name = "dome-habitat";
+    const pool = new THREE.Mesh(
+      new THREE.CylinderGeometry(r * 0.28, r * 0.34, 0.1, 24),
+      new THREE.MeshStandardMaterial({ color: 0x54b8b0, emissive: 0x123f3b, emissiveIntensity: 0.35, roughness: 0.28, metalness: 0.12 }),
+    );
+    pool.position.y = 0.36;
+    habitat.add(pool);
+
+    const soilMat = new THREE.MeshStandardMaterial({ color: 0x55452f, roughness: 0.95 });
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x557c45, roughness: 0.85 });
+    const bloomMat = new THREE.MeshStandardMaterial({ color: 0xc3ee83, emissive: 0x4f982e, emissiveIntensity: 0.3, roughness: 0.4 });
+    const planterRadius = r * 0.64;
+    for (let i = 0; i < 3; i += 1) {
+      const angle = (i / 3) * Math.PI * 2;
+      const x = Math.cos(angle) * planterRadius;
+      const z = Math.sin(angle) * planterRadius;
+      const planter = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.18, r * 0.21, 0.18, 12), soilMat);
+      planter.position.set(x, 0.38, z);
+      habitat.add(planter);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.62, 6), stemMat);
+      stem.position.set(x, 0.75, z);
+      habitat.add(stem);
+      const bloom = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.11, 1), bloomMat);
+      bloom.position.set(x, 1.15, z);
+      bloom.scale.y = 0.72;
+      habitat.add(bloom);
+    }
+
+    const seedCore = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(r * 0.18, 1),
+      new THREE.MeshStandardMaterial({ color: 0xbaf28e, emissive: 0x5bbd47, emissiveIntensity: 0.7, roughness: 0.3 }),
+    );
+    seedCore.position.y = 1.52;
+    seedCore.scale.y = 1.35;
+    habitat.add(seedCore);
+    built.add(habitat);
+
     const glass = new THREE.Mesh(
       new THREE.SphereGeometry(r * 0.96, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
       new THREE.MeshPhysicalMaterial({ color: 0xbff2ea, transparent: true, opacity: 0.3, roughness: 0.08, clearcoat: 1, side: THREE.DoubleSide }),

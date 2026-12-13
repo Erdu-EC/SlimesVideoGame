@@ -15,6 +15,9 @@ import {
   MEADOW_TREES,
   MEADOW_TREE_TRUNK_RADIUS,
   RIVER_HALF_WIDTH,
+  RECRUITMENT_BAIT_AMOUNT,
+  RECRUITMENT_BAIT_CALM_SECONDS,
+  RECRUITMENT_BOND_RANGE,
   SLIME_CARGO_MINERALS,
   SLIME_CRITICAL_ENERGY,
   worldToFogIndex,
@@ -46,6 +49,13 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(state.exploredCount).toBeGreaterThan(0);
     expect(colony.filter((slime) => slime.selected).map((slime) => slime.id)).toEqual(["col-3"]);
     const starterRefuge = state.domes.find((dome) => dome.built)!;
+    expect(colony.every((slime) =>
+      Math.hypot(slime.x - starterRefuge.x, slime.y - starterRefuge.y) < DOME_SAFE_RADIUS - 1,
+    )).toBe(true);
+    const starterDistances = colony.flatMap((slime, index) =>
+      colony.slice(index + 1).map((other) => Math.hypot(slime.x - other.x, slime.y - other.y)),
+    );
+    expect(Math.min(...starterDistances)).toBeGreaterThan(7.5);
     const starterFire = state.slimes.find((slime) => slime.id === "wild-near-1")!;
     expect(Math.hypot(starterFire.x - starterRefuge.x, starterFire.y - starterRefuge.y)).toBeGreaterThan(DOME_SAFE_RADIUS + 1.5);
     expect(state.explored[worldToFogIndex(starterFire.x, starterFire.y).index]).toBe(1);
@@ -65,6 +75,111 @@ describe("Biosfera Viscosa open-world simulation", () => {
       const specimen = state.slimes.find((slime) => slime.id === id)!;
       expect(state.explored[worldToFogIndex(specimen.x, specimen.y).index]).toBe(1);
     }
+  });
+
+  it("preserves wild slime energy until a colony member starts an expedition", () => {
+    const state = createInitialState();
+    const wildGlow = state.slimes.find((slime) => slime.id === "wild-near-2")!;
+    state.slimes = [wildGlow];
+    wildGlow.element = "neutral";
+    wildGlow.x = 0;
+    wildGlow.y = 25;
+    wildGlow.homeX = 0;
+    wildGlow.homeY = 25;
+    wildGlow.targetX = 0;
+    wildGlow.targetY = 25;
+    wildGlow.decisionTimer = 100;
+    const initialEnergy = wildGlow.energy;
+
+    for (let step = 0; step < 10; step += 1) updateSimulation(state, idle, 0.1);
+
+    expect(wildGlow.energy).toBeGreaterThan(initialEnergy - 0.002);
+  });
+
+  it("returns an exhausted colony slime to its refuge when retreat is ordered", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-1")!;
+    const refuge = state.domes.find((dome) => dome.built)!;
+    scout.x = refuge.x - 18;
+    scout.y = refuge.y + 1;
+    scout.homeX = scout.x;
+    scout.homeY = scout.y;
+    scout.targetX = scout.x;
+    scout.targetY = scout.y;
+    scout.order = "idle";
+    scout.energy = 0.4;
+
+    updateSimulation(state, { ...idle, retreatAll: true }, DT);
+    expect(scout.order).toBe("return-home");
+    expect(scout.orderTargetId).toBe(refuge.id);
+
+    for (let step = 0; step < 900; step += 1) updateSimulation(state, idle, DT);
+
+    expect(Math.hypot(scout.x - refuge.x, scout.y - refuge.y)).toBeLessThan(DOME_SAFE_RADIUS);
+    expect(scout.energy).toBeGreaterThan(0.2);
+  });
+
+  it("gets an exhausted acid expedition into refuge before its energy reserve is stranded", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-1")!;
+    const swamp = BIOME_ZONES.find((biome) => biome.id === "swamp")!;
+    const refuge = state.domes.find((dome) => dome.biomeId === "ember")!;
+    state.barriers.find((barrier) => barrier.kind === "rock-wall")!.cleared = true;
+    refuge.built = true;
+    refuge.buildProgress = 1;
+    state.slimes = [scout];
+    scout.x = swamp.x;
+    scout.y = swamp.y;
+    scout.targetX = refuge.x;
+    scout.targetY = refuge.y;
+    scout.energy = 0.1;
+    scout.order = "return-home";
+    scout.orderTargetId = refuge.id;
+
+    for (let step = 0; step < 4800; step += 1) updateSimulation(state, idle, DT);
+
+    expect(Math.hypot(scout.x - refuge.x, scout.y - refuge.y)).toBeLessThan(DOME_SAFE_RADIUS);
+    expect(scout.energy).toBeGreaterThan(0.08);
+  });
+
+  it("lets a neutral crew slowly erode the rock pass to the acid marsh", () => {
+    const state = createInitialState();
+    const wall = state.barriers.find((barrier) => barrier.kind === "rock-wall")!;
+    const crew = state.slimes.filter((slime) => slime.faction === "colony").slice(0, 2);
+    state.slimes = crew;
+
+    crew.forEach((slime, index) => {
+      slime.x = wall.x + (index === 0 ? 6.2 : -6.2);
+      slime.y = wall.y;
+      slime.targetX = slime.x;
+      slime.targetY = slime.y;
+      slime.order = "idle";
+      slime.decisionTimer = 100;
+    });
+
+    for (let step = 0; step < 600; step += 1) updateSimulation(state, idle, DT);
+
+    expect(wall.cleared).toBe(true);
+    expect(state.minerals).toBeGreaterThan(8);
+  });
+
+  it("lets one ordinary slime clear the rock pass within a short approach window", () => {
+    const state = createInitialState();
+    const wall = state.barriers.find((barrier) => barrier.kind === "rock-wall")!;
+    const slime = state.slimes.find((candidate) => candidate.id === "col-3")!;
+    state.slimes = [slime];
+    slime.x = wall.x + wall.radius + 1;
+    slime.y = wall.y;
+    slime.targetX = slime.x;
+    slime.targetY = slime.y;
+    slime.homeX = slime.x;
+    slime.homeY = slime.y;
+    slime.order = "idle";
+    slime.decisionTimer = 100;
+
+    for (let step = 0; step < 600 && !wall.cleared; step += 1) updateSimulation(state, idle, DT);
+
+    expect(wall.cleared).toBe(true);
   });
 
   it("keeps field discoveries linked to their map location and observed specimen", () => {
@@ -155,7 +270,27 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(scout.order).toBe("return-home");
   });
 
-  it("prioritizes a wild slime next to an unbuilt dome plaza over the plaza context", () => {
+  it("moves to an unbuilt dome plaza when its center is clicked next to a wild slime", () => {
+    const state = createInitialState();
+    const wild = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    const scout = state.slimes.find((slime) => slime.selected)!;
+    const dome = state.domes.find((candidate) => candidate.biomeId === "ember")!;
+    const plazaFogIndex = worldToFogIndex(dome.x, dome.y).index;
+    state.explored[worldToFogIndex(wild.x, wild.y).index] = 1;
+    state.explored[plazaFogIndex] = 0;
+    expect(state.explored[plazaFogIndex]).toBe(0);
+
+    updateSimulation(state, { ...idle, rightClickAt: { x: dome.x, y: dome.y } }, DT);
+
+    expect(scout.order).toBe("move");
+    expect(scout.orderTargetId).toBeNull();
+    expect(scout.targetX).toBeCloseTo(dome.x);
+    expect(scout.targetY).toBeCloseTo(dome.y);
+    expect(wild.faction).toBe("wild");
+    expect(dome.built).toBe(false);
+  });
+
+  it("still targets the wild slime when it is clicked directly beside its plaza", () => {
     const state = createInitialState();
     const wild = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
     const scout = state.slimes.find((slime) => slime.selected)!;
@@ -165,7 +300,146 @@ describe("Biosfera Viscosa open-world simulation", () => {
 
     expect(scout.order).toBe("seek-slime");
     expect(scout.orderTargetId).toBe(wild.id);
-    expect(state.domes.find((dome) => dome.biomeId === "ember")?.built).toBe(false);
+  });
+
+  it("allows a direct order on a visible wild before its fog cell is recorded", () => {
+    const state = createInitialState();
+    const wild = state.slimes.find((slime) => slime.id === "wild-ice-1")!;
+    const scout = state.slimes.find((slime) => slime.selected)!;
+    wild.x = scout.x + 2;
+    wild.y = scout.y;
+    state.explored[worldToFogIndex(wild.x, wild.y).index] = 0;
+
+    updateSimulation(state, { ...idle, rightClickAt: { x: wild.x, y: wild.y } }, DT);
+
+    expect(scout.order).toBe("seek-slime");
+    expect(scout.orderTargetId).toBe(wild.id);
+  });
+
+  it("assigns the recently baited wild when it has moved away from its original hitbox", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-3")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    const baitPoint = { x: wild.x, y: wild.y };
+
+    updateSimulation(state, {
+      ...idle,
+      modeSelected: "feed",
+      leftActionAt: baitPoint,
+    }, DT);
+    wild.x += 5;
+    wild.targetX = wild.x;
+
+    updateSimulation(state, { ...idle, rightClickAt: baitPoint }, DT);
+
+    expect(scout.order).toBe("seek-slime");
+    expect(scout.orderTargetId).toBe(wild.id);
+  });
+
+  it("moves to a built refuge when its center is clicked beside a wild slime", () => {
+    const state = createInitialState();
+    const dome = state.domes.find((candidate) => candidate.built)!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    const scout = state.slimes.find((slime) => slime.selected)!;
+    wild.x = dome.x + 2;
+    wild.y = dome.y;
+    state.explored[worldToFogIndex(wild.x, wild.y).index] = 1;
+
+    updateSimulation(state, { ...idle, rightClickAt: { x: dome.x, y: dome.y } }, DT);
+
+    expect(scout.order).toBe("move");
+    expect(scout.orderTargetId).toBeNull();
+    expect(scout.targetX).toBeCloseTo(dome.x);
+    expect(wild.faction).toBe("wild");
+  });
+
+  it("harvests a food node when a wild slime is closer to the same click", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-3")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    const refuge = state.domes.find((dome) => dome.built)!;
+    const food = state.foodNodes[0];
+    state.slimes = [scout, wild];
+    food.x = refuge.x + 2;
+    food.y = refuge.y + 2;
+    wild.x = food.x + 1;
+    wild.y = food.y;
+    state.explored[worldToFogIndex(food.x, food.y).index] = 1;
+
+    updateSimulation(state, { ...idle, rightClickAt: { x: food.x, y: food.y } }, DT);
+
+    expect(scout.order).toBe("harvest-food");
+    expect(scout.orderTargetId).toBe(food.id);
+    expect(wild.faction).toBe("wild");
+  });
+
+  it("moves a plaza-bound slime through the rock gate and discovers the outpost", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-3")!;
+    const home = state.domes.find((dome) => dome.biomeId === "meadow")!;
+    const swamp = state.domes.find((dome) => dome.biomeId === "swamp")!;
+    const wall = state.barriers.find((barrier) => barrier.kind === "rock-wall")!;
+    const plazaIndex = worldToFogIndex(swamp.x, swamp.y).index;
+    state.explored[plazaIndex] = 0;
+    state.slimes = [scout];
+    scout.x = home.x - 6;
+    scout.y = home.y + 2;
+    scout.homeX = scout.x;
+    scout.homeY = scout.y;
+    scout.energy = 1;
+
+    updateSimulation(state, { ...idle, rightClickAt: { x: swamp.x, y: swamp.y } }, DT);
+    expect(scout.order).toBe("move");
+    expect(scout.moveTargetX).toBeCloseTo(swamp.x);
+    expect(scout.moveTargetY).toBeCloseTo(swamp.y);
+    expect(scout.targetX).toBeCloseTo(wall.x);
+    expect(scout.targetY).toBeCloseTo(wall.y);
+    for (let step = 0; step < 3000; step += 1) updateSimulation(state, idle, DT);
+
+    expect(Math.hypot(scout.x - swamp.x, scout.y - swamp.y)).toBeLessThan(DOME_SAFE_RADIUS);
+    expect(state.explored[plazaIndex]).toBe(1);
+    expect(scout.energy).toBeGreaterThan(0.3);
+    expect(state.discoveredLocations).toContain("site-dome-swamp");
+  });
+
+  it("approaches a wild through the rock gate before using a brief ration to recruit it", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-3")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-acid-1")!;
+    const wall = state.barriers.find((barrier) => barrier.kind === "rock-wall")!;
+    state.slimes = [scout, wild];
+    scout.x = wall.x + 10;
+    scout.y = wall.y - 5;
+    wild.x = wall.x - 11;
+    wild.y = wall.y + 5;
+    wild.targetX = wild.x;
+    wild.targetY = wild.y;
+    wild.decisionTimer = 100;
+    scout.order = "move";
+    scout.moveTargetX = wild.x + 4;
+    scout.moveTargetY = wild.y;
+    scout.targetX = scout.moveTargetX;
+    scout.targetY = scout.moveTargetY;
+
+    updateSimulation(state, idle, DT);
+    expect(scout.targetX).toBeCloseTo(wall.x);
+    expect(scout.targetY).toBeCloseTo(wall.y);
+    for (let step = 0; step < 1800 && Math.hypot(scout.x - wild.x, scout.y - wild.y) > 5; step += 1) {
+      updateSimulation(state, idle, DT);
+    }
+
+    expect(wall.cleared).toBe(true);
+    expect(Math.hypot(scout.x - wild.x, scout.y - wild.y)).toBeLessThan(5);
+    updateSimulation(state, {
+      ...idle,
+      modeSelected: "feed",
+      leftActionAt: { x: wild.x + 2, y: wild.y + 2 },
+    }, DT);
+    updateSimulation(state, { ...idle, rightClickAt: { x: wild.x, y: wild.y } }, DT);
+    for (let step = 0; step < 240; step += 1) updateSimulation(state, idle, DT);
+
+    expect(wild.faction).toBe("colony");
+    expect(state.projectiles).toHaveLength(0);
   });
 
   it("allows orders for a catalogued wild slime after it moves beyond explored fog", () => {
@@ -200,6 +474,32 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(child.reaction).toBe("hatching");
     expect(state.nutrients).toBe(nutrientsBefore - 10);
     expect(state.speciesRegistry.some((record) => record.id === child.speciesId)).toBe(true);
+  });
+
+  it("breeds Magma and Flash from their affinity-specific parent pairs", () => {
+    const pairings = [
+      { fireId: "wild-near-1", neutralId: "col-1", element: "magma", consistency: "shield" },
+      { fireId: "wild-near-2", neutralId: "col-3", element: "flash", consistency: "slippery" },
+    ] as const;
+
+    for (const pairing of pairings) {
+      const state = createInitialState();
+      const elementalParent = state.slimes.find((slime) => slime.id === pairing.fireId)!;
+      const neutralParent = state.slimes.find((slime) => slime.id === pairing.neutralId)!;
+      elementalParent.faction = "colony";
+      state.slimes.forEach((slime) => {
+        slime.selected = slime === elementalParent || slime === neutralParent;
+      });
+
+      updateSimulation(state, { ...idle, triggerFuse: true }, DT);
+
+      const offspring = state.slimes[state.slimes.length - 1];
+      expect(offspring.element).toBe(pairing.element);
+      expect(offspring.consistency).toBe(pairing.consistency);
+      expect(offspring.parentSpeciesIds).toContain(elementalParent.speciesId);
+      expect(offspring.parentSpeciesIds).toContain(neutralParent.speciesId);
+      expect(state.speciesRegistry.some((species) => species.id === offspring.speciesId)).toBe(true);
+    }
   });
 
   it("does not consume a slime through an unrequested collision fusion", () => {
@@ -334,6 +634,28 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(state.minerals).toBeGreaterThan(stockBefore);
   });
 
+  it("keeps sub-unit cargo with an active miner inside a refuge instead of journal-spamming deliveries", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-3")!;
+    const refuge = state.domes.find((dome) => dome.built)!;
+    const vein = state.mineralVeins[0];
+    state.minerals = 0;
+    vein.x = refuge.x + 1.5;
+    vein.y = refuge.y;
+    scout.x = vein.x + 1.8;
+    scout.y = vein.y;
+    scout.targetX = scout.x;
+    scout.targetY = scout.y;
+    scout.order = "mine-vein";
+    scout.orderTargetId = vein.id;
+
+    for (let step = 0; step < 3; step += 1) updateSimulation(state, idle, DT);
+
+    expect(scout.cargoMinerals).toBeGreaterThan(0);
+    expect(state.minerals).toBe(0);
+    expect(state.journal.some((entry) => entry.text.includes("asegura") && entry.specimenId === scout.id)).toBe(false);
+  });
+
   it("returns and deposits a full mineral load automatically", () => {
     const state = createInitialState();
     state.minerals = 0;
@@ -367,10 +689,9 @@ describe("Biosfera Viscosa open-world simulation", () => {
 
     for (let i = 0; i < 120; i += 1) updateSimulation(state, idle, DT);
 
-    expect(scout.cargoMinerals).toBeGreaterThanOrEqual(5);
-    expect(scout.cargoMinerals).toBeLessThan(SLIME_CARGO_MINERALS);
-    expect(scout.order).toBe("return-home");
-    expect(state.minerals).toBe(20);
+    expect(scout.cargoMinerals).toBe(0);
+    expect(state.minerals).toBeGreaterThanOrEqual(25);
+    expect(Math.hypot(scout.x - state.domes[0].x, scout.y - state.domes[0].y)).toBeLessThanOrEqual(DOME_SAFE_RADIUS);
 
     for (let i = 0; i < 1200; i += 1) updateSimulation(state, idle, DT);
 
@@ -387,6 +708,8 @@ describe("Biosfera Viscosa open-world simulation", () => {
       slime.y = 0;
       slime.targetX = 40;
       slime.targetY = 0;
+      slime.moveTargetX = 40;
+      slime.moveTargetY = 0;
       slime.homeX = slime.x;
       slime.homeY = slime.y;
       slime.order = "move";
@@ -561,29 +884,116 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(wild.tameProgress).toBeGreaterThan(0);
   });
 
-  it("supports the in-game bait-first then recruit sequence", () => {
+  it("approaches first, then recruits with one small ration and a short calm window", () => {
     const state = createInitialState();
     const scout = state.slimes.find((slime) => slime.id === "col-3")!;
     const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    state.slimes = [scout, wild];
+    wild.decisionTimer = 100;
+    scout.x = wild.x + 12;
+    scout.y = wild.y;
+    scout.order = "move";
+    scout.moveTargetX = wild.x + 5;
+    scout.moveTargetY = wild.y;
+    scout.targetX = scout.moveTargetX;
+    scout.targetY = scout.moveTargetY;
+
+    for (let i = 0; i < 180; i += 1) updateSimulation(state, idle, DT);
+
+    expect(Math.hypot(scout.x - wild.x, scout.y - wild.y)).toBeLessThan(6);
     const target = { x: wild.x, y: wild.y };
-    const groundPoint = { x: wild.x + 3, y: wild.y + 3 };
+    const groundPoint = { x: wild.x + 2, y: wild.y + 2 };
+    const nutrientsBefore = state.nutrients;
 
     updateSimulation(state, { ...idle, modeSelected: "feed", leftActionAt: groundPoint }, DT);
     expect(state.droppedFood.length).toBeGreaterThan(0);
-    expect(state.commandMode).toBe("command");
+    expect(state.nutrients).toBe(nutrientsBefore - 6);
+    expect(state.droppedFood[0].amount).toBeCloseTo(RECRUITMENT_BAIT_AMOUNT - 12 * DT, 1);
     expect(state.droppedFood[0].x).toBeCloseTo(wild.x);
     expect(state.droppedFood[0].y).toBeCloseTo(wild.y);
-    expect(wild.socialCooldown).toBeGreaterThan(5.9);
-    expect(state.message).toContain("está calmado");
+    expect(wild.baitCalmRemaining).toBeGreaterThanOrEqual(RECRUITMENT_BAIT_CALM_SECONDS - DT);
+    expect(state.message).toContain(`calma durante ${RECRUITMENT_BAIT_CALM_SECONDS} s`);
 
     updateSimulation(state, { ...idle, rightClickAt: target }, DT);
     expect(scout.order).toBe("seek-slime");
     expect(scout.orderTargetId).toBe(wild.id);
 
-    for (let i = 0; i < 360; i += 1) updateSimulation(state, idle, DT);
+    for (let i = 0; i < 240; i += 1) updateSimulation(state, idle, DT);
 
-    expect(wild.tameProgress).toBeGreaterThan(0);
+    expect(wild.faction).toBe("colony");
     expect(state.projectiles).toHaveLength(0);
+  });
+
+  it("continues bonding after the bait is eaten while the target remains calm", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-3")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    state.slimes = [scout, wild];
+    scout.x = wild.x + RECRUITMENT_BOND_RANGE - 2;
+    scout.y = wild.y;
+    scout.order = "seek-slime";
+    scout.orderTargetId = wild.id;
+    scout.targetX = wild.x;
+    scout.targetY = wild.y;
+    wild.tameProgress = 0.45;
+    wild.baitCalmRemaining = RECRUITMENT_BAIT_CALM_SECONDS;
+    wild.decisionTimer = 100;
+
+    for (let step = 0; step < 60; step += 1) updateSimulation(state, idle, DT);
+
+    expect(wild.tameProgress).toBeGreaterThan(0.45);
+    expect(state.projectiles).toHaveLength(0);
+  });
+
+  it("routes a healthy new recruit to the nearest refuge before it can wander", () => {
+    const state = createInitialState();
+    const recruiter = state.slimes.find((slime) => slime.id === "col-3")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    const refuge = state.domes.find((dome) => dome.built)!;
+    state.slimes = [recruiter, wild];
+    recruiter.x = wild.x + 2;
+    recruiter.y = wild.y;
+    recruiter.targetX = recruiter.x;
+    recruiter.targetY = recruiter.y;
+    recruiter.order = "seek-slime";
+    recruiter.orderTargetId = wild.id;
+    wild.energy = 0.72;
+    wild.targetX = wild.x;
+    wild.targetY = wild.y;
+    wild.homeX = wild.x;
+    wild.homeY = wild.y;
+    wild.decisionTimer = 100;
+    state.droppedFood.push({ id: "recruit-bait", x: wild.x, y: wild.y, amount: 180, targetSlimeId: wild.id });
+
+    for (let step = 0; step < 180; step += 1) updateSimulation(state, idle, DT);
+
+    expect(wild.faction).toBe("colony");
+    expect(wild.order).toBe("return-home");
+    expect(wild.orderTargetId).toBe(refuge.id);
+    expect(state.droppedFood.some((food) => food.targetSlimeId === wild.id)).toBe(false);
+    for (let step = 0; step < 900; step += 1) updateSimulation(state, idle, DT);
+    expect(Math.hypot(wild.x - refuge.x, wild.y - refuge.y)).toBeLessThan(DOME_SAFE_RADIUS);
+    expect(wild.energy).toBeGreaterThan(0.7);
+  });
+
+  it("completes the starter fire recruitment with one well-placed ration", () => {
+    const state = createInitialState();
+    const scout = state.slimes.find((slime) => slime.id === "col-3")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    scout.x = wild.x + 4;
+    scout.y = wild.y;
+
+    updateSimulation(state, {
+      ...idle,
+      modeSelected: "feed",
+      leftActionAt: { x: wild.x + 3, y: wild.y + 3 },
+    }, DT);
+    updateSimulation(state, { ...idle, rightClickAt: { x: wild.x, y: wild.y } }, DT);
+    for (let step = 0; step < 1800; step += 1) updateSimulation(state, idle, DT);
+
+    expect(wild.faction).toBe("colony");
+    expect(state.tamedCount).toBeGreaterThanOrEqual(1);
+    expect(scout.energy).toBeGreaterThan(SLIME_CRITICAL_ENERGY);
   });
 
   it("reserves recruitment bait for the selected wild slime", () => {
@@ -604,7 +1014,7 @@ describe("Biosfera Viscosa open-world simulation", () => {
     }, DT);
 
     expect(state.droppedFood[0].targetSlimeId).toBe(wild.id);
-    expect(state.droppedFood[0].amount).toBeCloseTo(180 - 12 * DT, 1);
+    expect(state.droppedFood[0].amount).toBeCloseTo(RECRUITMENT_BAIT_AMOUNT - 12 * DT, 1);
   });
 
   it("draws a wild slime to dropped nectar before its idle decision timer expires", () => {
@@ -668,20 +1078,90 @@ describe("Biosfera Viscosa open-world simulation", () => {
   it("exposes a neutral scout to real heat stress at the volcanic outpost", () => {
     const state = createInitialState();
     const scout = state.slimes.find((slime) => slime.id === "col-1")!;
+    const control = state.slimes.find((slime) => slime.id === "col-2")!;
     const site = state.domes.find((dome) => dome.biomeId === "ember")!;
-    scout.x = site.x;
-    scout.y = site.y;
-    scout.targetX = site.x;
-    scout.targetY = site.y;
-    scout.homeX = site.x;
-    scout.homeY = site.y;
-    scout.energy = 0.8;
-    scout.decisionTimer = 100;
+    state.slimes = [scout, control];
+    const genome = { ...scout.genome, heatTolerance: 0.5, coldTolerance: 0.5 };
+    for (const [slime, x, y] of [[scout, site.x, site.y], [control, 20, 20]] as const) {
+      slime.element = "neutral";
+      slime.consistency = "gelatin";
+      slime.genome = { ...genome };
+      slime.x = x;
+      slime.y = y;
+      slime.targetX = x;
+      slime.targetY = y;
+      slime.homeX = x;
+      slime.homeY = y;
+      slime.energy = 0.8;
+      slime.order = "idle";
+      slime.decisionTimer = 100;
+    }
 
-    for (let i = 0; i < 60; i += 1) updateSimulation(state, idle, DT);
+    for (let i = 0; i < 600; i += 1) updateSimulation(state, idle, DT);
 
     expect(scout.localTempC).toBeGreaterThan(38);
-    expect(scout.energy).toBeLessThan(0.8 - 0.01);
+    expect(control.localTempC).toBeLessThan(38);
+    expect(scout.energy).toBeLessThan(control.energy - 0.004);
+  });
+
+  it("scales heat stress with exposure severity within the same biome", () => {
+    const state = createInitialState();
+    const hotScout = state.slimes.find((slime) => slime.id === "col-1")!;
+    const warmScout = state.slimes.find((slime) => slime.id === "col-2")!;
+    const caldera = BIOME_ZONES.find((biome) => biome.id === "ember")!;
+    state.slimes = [hotScout, warmScout];
+
+    for (const [scout, x] of [[hotScout, caldera.x], [warmScout, caldera.x + caldera.radius * 0.5]] as const) {
+      scout.element = "neutral";
+      scout.consistency = "gelatin";
+      scout.genome = { ...hotScout.genome };
+      scout.x = x;
+      scout.y = caldera.y;
+      scout.targetX = x;
+      scout.targetY = caldera.y;
+      scout.homeX = x;
+      scout.homeY = caldera.y;
+      scout.energy = 0.8;
+      scout.decisionTimer = 100;
+    }
+
+    for (let step = 0; step < 60; step += 1) updateSimulation(state, idle, DT);
+
+    expect(hotScout.localTempC).toBeGreaterThan(warmScout.localTempC);
+    expect(hotScout.energy).toBeLessThan(warmScout.energy);
+  });
+
+  it("keeps acid exposure gradual while preserving the native tolerance advantage", () => {
+    const state = createInitialState();
+    const common = state.slimes.find((slime) => slime.id === "col-1")!;
+    const native = state.slimes.find((slime) => slime.id === "col-2")!;
+    const control = state.slimes.find((slime) => slime.id === "col-3")!;
+    const swamp = BIOME_ZONES.find((biome) => biome.id === "swamp")!;
+    state.slimes = [common, native, control];
+
+    for (const [slime, element, acidTolerance, x, y] of [
+      [common, "neutral", 0.32, swamp.x, swamp.y],
+      [native, "acid", 0.9, swamp.x, swamp.y],
+      [control, "neutral", 0.32, 25, 25],
+    ] as const) {
+      slime.element = element;
+      slime.genome = { ...createBaseGenome(element, "gelatin"), acidTolerance };
+      slime.consistency = "gelatin";
+      slime.x = x;
+      slime.y = y;
+      slime.homeX = x;
+      slime.homeY = y;
+      slime.targetX = x;
+      slime.targetY = y;
+      slime.energy = 0.8;
+      slime.order = "idle";
+      slime.decisionTimer = 100;
+    }
+
+    for (let step = 0; step < 600; step += 1) updateSimulation(state, idle, DT);
+
+    expect(common.energy).toBeLessThan(native.energy);
+    expect(control.energy - common.energy).toBeLessThan(0.06);
   });
 
   it("scales hitbox radius and mass dynamically with growth", () => {
@@ -953,18 +1433,19 @@ describe("Biosfera Viscosa open-world simulation", () => {
     const wild = state.slimes.find((s) => s.id === "wild-near-1")!;
     state.slimes = [challenger, wild];
     challenger.x = 0;
-    challenger.y = 10;
+    challenger.y = 30;
     challenger.consistency = "gelatin";
     challenger.order = "seek-slime";
     challenger.orderTargetId = wild.id;
     wild.x = 7.5;
-    wild.y = 10;
+    wild.y = 30;
     wild.homeX = wild.x;
     wild.homeY = wild.y;
     wild.targetX = wild.x;
     wild.targetY = wild.y;
     wild.element = "fire";
     wild.socialCooldown = 0;
+    const initialEnergy = challenger.energy;
 
     updateSimulation(state, idle, DT);
 
@@ -979,7 +1460,7 @@ describe("Biosfera Viscosa open-world simulation", () => {
     }
 
     expect(state.projectiles).toHaveLength(0);
-    expect(challenger.energy).toBeLessThan(0.85);
+    expect(challenger.energy).toBeLessThan(initialEnergy);
     expect(state.patches.some((patch) => patch.type === "scorch")).toBe(true);
     expect(Math.hypot(challenger.x - wild.x, challenger.y - wild.y)).toBeGreaterThan(5);
   });

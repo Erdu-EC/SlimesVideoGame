@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { worldToFogIndex } from "./gameConfig";
+import { BIOME_ZONES, DOME_SAFE_RADIUS, worldToFogIndex } from "./gameConfig";
 import { createInitialState } from "./simulation";
 import { getCampaignObjective } from "./objectives";
+import { getBiomeSettlementStatuses } from "./restoration";
 
 describe("opening campaign objective", () => {
   it("starts with a nearby native specimen to recruit before entering a hostile habitat", () => {
@@ -12,8 +13,9 @@ describe("opening campaign objective", () => {
     expect(state.explored[worldToFogIndex(wildFire.x, wildFire.y).index]).toBe(1);
     expect(objective.stage).toBe("recruit");
     expect(objective.targetPoint).toEqual({ x: wildFire.x, y: wildFire.y });
-    expect(objective.guidance).toContain("Pulsa 2");
-    expect(objective.guidance).toContain("calmarlo");
+    expect(objective.guidance).toContain("Acércate primero");
+    expect(objective.guidance).toContain("pulsa 2");
+    expect(objective.guidance).toContain("haz clic derecho");
     expect(objective.guidance).toContain("Retira con 5");
   });
 
@@ -56,6 +58,20 @@ describe("opening campaign objective", () => {
 
     expect(objective.stage).toBe("retreat");
     expect(objective.targetPoint).toEqual({ x: refuge.x, y: refuge.y });
+  });
+
+  it("continues the campaign while an exhausted slime is already returning home", () => {
+    const state = createInitialState();
+    const recruit = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    const refuge = state.domes.find((dome) => dome.built)!;
+    recruit.faction = "colony";
+    recruit.energy = 0.3;
+    recruit.x = refuge.x + 20;
+    recruit.y = refuge.y;
+    recruit.order = "return-home";
+    recruit.orderTargetId = refuge.id;
+
+    expect(getCampaignObjective(state).stage).toBe("mine");
   });
 
   it("starts with a nearby mineral target and an achievable supply goal", () => {
@@ -116,7 +132,8 @@ describe("opening campaign objective", () => {
     const state = createInitialState();
     state.minerals = 25;
     const dome = state.domes.find((candidate) => candidate.biomeId === "ember")!;
-    state.explored[worldToFogIndex(dome.x, dome.y).index] = 1;
+    const siteFogIndex = worldToFogIndex(dome.x, dome.y).index;
+    state.explored[siteFogIndex] = 0;
     const wildFire = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
     wildFire.faction = "colony";
     state.slimes.filter((slime) => slime.faction === "colony").slice(0, 2).forEach((slime, index) => {
@@ -127,7 +144,63 @@ describe("opening campaign objective", () => {
     const objective = getCampaignObjective(state);
 
     expect(objective.stage).toBe("build");
+    expect(state.explored[siteFogIndex]).toBe(0);
     expect(objective.targetPoint).toEqual({ x: dome.x, y: dome.y });
+  });
+
+  it("keeps an affordable outpost build objective when the gathered crew is low on energy", () => {
+    const state = createInitialState();
+    state.minerals = 25;
+    const dome = state.domes.find((candidate) => candidate.biomeId === "ember")!;
+    state.explored[worldToFogIndex(dome.x, dome.y).index] = 1;
+    const tiredScout = state.slimes.find((slime) => slime.id === "col-1")!;
+    tiredScout.x = dome.x;
+    tiredScout.y = dome.y;
+    tiredScout.energy = 0.3;
+    const fire = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    fire.faction = "colony";
+    fire.x = dome.x + 2;
+    fire.y = dome.y;
+
+    expect(getCampaignObjective(state).stage).toBe("build");
+  });
+
+  it("explains how to bring a recruited native into its built biome outpost", () => {
+    const state = createInitialState();
+    const dome = state.domes.find((candidate) => candidate.biomeId === "ember")!;
+    dome.built = true;
+    dome.buildProgress = 1;
+    state.explored[worldToFogIndex(dome.x, dome.y).index] = 1;
+    const fire = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    fire.faction = "colony";
+    fire.x = dome.x + DOME_SAFE_RADIUS + 2;
+    fire.y = dome.y;
+
+    const objective = getCampaignObjective(state);
+
+    expect(objective.stage).toBe("escort");
+    expect(objective.guidance.toLowerCase()).toContain("haz clic derecho");
+    expect(objective.guidance).toContain(dome.name);
+    expect(objective.guidance).toContain("más cercano");
+  });
+
+  it("keeps an established biome adapted after its native slime leaves on an expedition", () => {
+    const state = createInitialState();
+    const dome = state.domes.find((candidate) => candidate.biomeId === "ember")!;
+    dome.built = true;
+    dome.buildProgress = 1;
+    state.establishedBiomes.push("ember");
+    state.explored[worldToFogIndex(dome.x, dome.y).index] = 1;
+    const fire = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    fire.faction = "colony";
+    fire.x = dome.x + DOME_SAFE_RADIUS + 20;
+    fire.y = dome.y;
+
+    const status = getBiomeSettlementStatuses(state).find((candidate) => candidate.biomeId === "ember")!;
+
+    expect(status.adaptedColony).toBe(true);
+    expect(status.established).toBe(true);
+    expect(getCampaignObjective(state).stage).not.toBe("escort");
   });
 
   it("selects a different nearest outpost when the world layout changes", () => {
@@ -141,5 +214,30 @@ describe("opening campaign objective", () => {
 
     expect(objective.stage).toBe("explore-biome");
     expect(objective.targetPoint).toEqual({ x: nearbySite.x, y: nearbySite.y });
+  });
+
+  it("mines from a vein near the active outpost instead of backtracking to the central refuge", () => {
+    const state = createInitialState();
+    const ember = state.domes.find((candidate) => candidate.biomeId === "ember")!;
+    const fireRecord = state.speciesRegistry.find((species) => species.element === "fire")!;
+    ember.built = true;
+    ember.buildProgress = 1;
+    fireRecord.habitats = [...fireRecord.habitats, BIOME_ZONES.find((biome) => biome.id === "ember")!.name];
+    state.establishedBiomes.push("ember");
+    state.minerals = 0;
+    const fire = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    fire.faction = "colony";
+    const acid = state.slimes.find((slime) => slime.id === "wild-acid-1")!;
+    acid.faction = "colony";
+    state.slimes.filter((slime) => slime.faction === "colony").forEach((slime) => {
+      slime.x = ember.x;
+      slime.y = ember.y;
+      slime.selected = true;
+    });
+
+    const objective = getCampaignObjective(state);
+
+    expect(objective.stage).toBe("mine");
+    expect(objective.targetLabel).toBe("Veta de Obsidiana");
   });
 });

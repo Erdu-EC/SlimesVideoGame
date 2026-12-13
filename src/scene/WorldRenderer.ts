@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {
   ELEMENT_COLORS,
+  RECRUITMENT_BAIT_AMOUNT,
   WORLD_X_LIMIT,
   WORLD_Y_LIMIT,
   worldToFogIndex,
@@ -251,7 +252,7 @@ export class WorldRenderer {
         this.droppedFoodMeshes.set(f.id, m);
       }
       m.position.set(f.x, 0.25 + Math.sin(this.elapsed * 3.5 + f.x) * 0.05, f.y);
-      m.scale.setScalar(Math.max(0.3, f.amount / 35));
+      m.scale.setScalar(Math.max(0.65, Math.sqrt(f.amount / RECRUITMENT_BAIT_AMOUNT)));
     }
   }
 
@@ -330,20 +331,22 @@ export class WorldRenderer {
     return this.raycaster.ray.intersectPlane(this.groundPlane, hit) ? { x: hit.x, y: hit.z } : null;
   }
 
-  private findSlimeAt(event: PointerEvent, faction: "colony" | "wild"): GameState["slimes"][number] | null {
+  private findSlimeAt(
+    event: PointerEvent,
+    faction: "colony" | "wild",
+    maximumFallbackRadius = Number.POSITIVE_INFINITY,
+  ): GameState["slimes"][number] | null {
     if (!this.latestState) return null;
     const bounds = this.canvas.getBoundingClientRect();
     const clickX = event.clientX - bounds.left;
     const clickY = event.clientY - bounds.top;
     let closest: GameState["slimes"][number] | null = null;
-    const fallbackRadius = THREE.MathUtils.clamp(108 * DEFAULT_ZOOM / this.zoomHeight, 48, 132);
+    const fallbackRadius = Math.min(maximumFallbackRadius, THREE.MathUtils.clamp(108 * DEFAULT_ZOOM / this.zoomHeight, 48, 132));
     let closestScreenDistance = fallbackRadius;
     const projected = new THREE.Vector3();
 
     for (const slime of this.latestState.slimes) {
       if (slime.faction !== faction) continue;
-      const observed = faction === "wild" && this.latestState.speciesRegistry.some((species) => species.specimenIds.includes(slime.id));
-      if (this.latestState.explored[worldToFogIndex(slime.x, slime.y).index] !== 1 && !observed) continue;
       projected.set(slime.x, 0.48, slime.y).project(this.camera);
       if (projected.z < -1 || projected.z > 1) continue;
       const screenX = ((projected.x + 1) / 2) * bounds.width;
@@ -462,8 +465,26 @@ export class WorldRenderer {
       }
     }
     if (this.pendingRightClick?.pointerId === event.pointerId) {
-      const clickedWild = this.findSlimeAt(event, "wild");
-      const point = clickedWild ? { x: clickedWild.x, y: clickedWild.y } : this.project(event);
+      const dome = this.findDomeAt(event);
+      const vein = this.findVeinAt(event);
+      const food = this.findFoodNodeAt(event);
+      const wild = this.findSlimeAt(event, "wild", 36);
+      const domeScreen = dome ? this.worldToScreen(dome.x, 0.08, dome.y) : null;
+      const veinScreen = vein ? this.worldToScreen(vein.x, 0.55, vein.y) : null;
+      const foodScreen = food ? this.worldToScreen(food.x, 0.35, food.y) : null;
+      const wildScreen = wild ? this.worldToScreen(wild.x, 0.5, wild.y) : null;
+      const domeDistance = domeScreen ? Math.hypot(event.clientX - domeScreen.x, event.clientY - domeScreen.y) : Number.POSITIVE_INFINITY;
+      const veinDistance = veinScreen ? Math.hypot(event.clientX - veinScreen.x, event.clientY - veinScreen.y) : Number.POSITIVE_INFINITY;
+      const foodDistance = foodScreen ? Math.hypot(event.clientX - foodScreen.x, event.clientY - foodScreen.y) : Number.POSITIVE_INFINITY;
+      const wildDistance = wildScreen ? Math.hypot(event.clientX - wildScreen.x, event.clientY - wildScreen.y) : Number.POSITIVE_INFINITY;
+      const targets = [
+        dome ? { distance: domeDistance, point: { x: dome.x, y: dome.y } } : null,
+        vein ? { distance: veinDistance, point: { x: vein.x, y: vein.y } } : null,
+        food ? { distance: foodDistance, point: { x: food.x, y: food.y } } : null,
+        wild ? { distance: wildDistance, point: { x: wild.x, y: wild.y } } : null,
+      ].filter((target): target is { distance: number; point: WorldPoint } => target !== null)
+        .sort((a, b) => a.distance - b.distance)[0];
+      const point = targets?.point ?? this.project(event);
       this.pendingRightClick = null;
       if (point) this.onRightClick(point);
     }
@@ -485,6 +506,70 @@ export class WorldRenderer {
     this.selectionBox.style.width = `${Math.abs(selection.currentX - selection.startX)}px`;
     this.selectionBox.style.height = `${Math.abs(selection.currentY - selection.startY)}px`;
     this.selectionBox.hidden = false;
+  }
+
+  private findDomeAt(event: PointerEvent): GameState["domes"][number] | null {
+    if (!this.latestState) return null;
+    let closest: GameState["domes"][number] | null = null;
+    let closestDistance = Number.POSITIVE_INFINITY;
+    for (const dome of this.latestState.domes) {
+      const center = this.worldToScreen(dome.x, 0.08, dome.y);
+      const edgeX = this.worldToScreen(dome.x + dome.radius * 1.45 + 1, 0.08, dome.y);
+      const edgeY = this.worldToScreen(dome.x, 0.08, dome.y + dome.radius * 1.45 + 1);
+      if (!center || !edgeX || !edgeY) continue;
+      const radius = Math.max(
+        Math.hypot(edgeX.x - center.x, edgeX.y - center.y),
+        Math.hypot(edgeY.x - center.x, edgeY.y - center.y),
+      ) + 12;
+      const distance = Math.hypot(event.clientX - center.x, event.clientY - center.y);
+      if (distance <= radius && distance < closestDistance) {
+        closest = dome;
+        closestDistance = distance;
+      }
+    }
+    return closest;
+  }
+
+  private findVeinAt(event: PointerEvent): GameState["mineralVeins"][number] | null {
+    if (!this.latestState) return null;
+    let closest: GameState["mineralVeins"][number] | null = null;
+    let closestDistance = 32;
+    for (const vein of this.latestState.mineralVeins) {
+      const center = this.worldToScreen(vein.x, 0.55, vein.y);
+      if (!center) continue;
+      const distance = Math.hypot(event.clientX - center.x, event.clientY - center.y);
+      if (distance < closestDistance) {
+        closest = vein;
+        closestDistance = distance;
+      }
+    }
+    return closest;
+  }
+
+  private findFoodNodeAt(event: PointerEvent): GameState["foodNodes"][number] | null {
+    if (!this.latestState) return null;
+    let closest: GameState["foodNodes"][number] | null = null;
+    let closestDistance = 30;
+    for (const food of this.latestState.foodNodes) {
+      const center = this.worldToScreen(food.x, 0.35, food.y);
+      if (!center) continue;
+      const distance = Math.hypot(event.clientX - center.x, event.clientY - center.y);
+      if (distance < closestDistance) {
+        closest = food;
+        closestDistance = distance;
+      }
+    }
+    return closest;
+  }
+
+  private worldToScreen(x: number, y: number, z: number): { x: number; y: number } | null {
+    const projected = new THREE.Vector3(x, y, z).project(this.camera);
+    if (projected.z < -1 || projected.z > 1) return null;
+    const bounds = this.canvas.getBoundingClientRect();
+    return {
+      x: bounds.left + ((projected.x + 1) / 2) * bounds.width,
+      y: bounds.top + ((1 - projected.y) / 2) * bounds.height,
+    };
   }
 
   private findSlimesInSelection(startX: number, startY: number, endX: number, endY: number): string[] {

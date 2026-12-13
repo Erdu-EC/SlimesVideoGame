@@ -29,10 +29,11 @@ export function getBiomeSettlementStatuses(state: GameState): BiomeSettlementSta
     .map((dome) => {
       const biome = BIOME_ZONES.find((zone) => zone.id === dome.biomeId);
       if (!biome) return null;
-      const adaptedColony = state.slimes.some((slime) =>
-      slime.faction === "colony" &&
-      biome.nativeElements.includes(slime.element) &&
-      Math.hypot(slime.x - dome.x, slime.y - dome.y) <= DOME_SAFE_RADIUS,
+      const permanentlyEstablished = state.establishedBiomes.includes(dome.biomeId as SettlementBiomeId);
+      const adaptedColony = permanentlyEstablished || state.slimes.some((slime) =>
+        slime.faction === "colony" &&
+        biome.nativeElements.includes(slime.element) &&
+        Math.hypot(slime.x - dome.x, slime.y - dome.y) <= DOME_SAFE_RADIUS,
       );
       const foodRange = Math.max(DOME_SAFE_RADIUS * 1.6, biome.radius * 0.55);
       const regenerativeFood = state.foodNodes.some((food) =>
@@ -47,7 +48,7 @@ export function getBiomeSettlementStatuses(state: GameState): BiomeSettlementSta
         domeBuilt: dome.built,
         adaptedColony,
         regenerativeFood,
-        established: dome.built && adaptedColony && regenerativeFood,
+        established: permanentlyEstablished || dome.built && adaptedColony && regenerativeFood,
       };
     })
     .filter((status): status is BiomeSettlementStatus => status !== null);

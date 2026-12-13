@@ -13,9 +13,27 @@ const CONSISTENCY_RESTITUTION: Readonly<Record<SlimeState["consistency"], number
   gelatin: 0.62,
 };
 
+const THERMAL_STRESS_BASE = 0.0005;
+const THERMAL_STRESS_MAX = 0.0035;
+const THERMAL_STRESS_RANGE_C = 28;
+const THERMAL_TOLERANCE_FACTOR = 0.8;
+
 type ContactMaterial = Pick<SlimeState, "viscosity" | "solidification" | "liquefaction">;
 type WaterMaterial = Pick<SlimeState, "consistency" | "viscosity" | "solidification" | "liquefaction">;
 type ImpactMaterial = Pick<SlimeState, "consistency" | "viscosity" | "solidification" | "liquefaction">;
+
+export function getSlimeThermalStress(slime: Pick<SlimeState, "genome" | "localTempC">): number {
+  const { localTempC, genome } = slime;
+  const isHot = localTempC > 38;
+  const isCold = localTempC < 4;
+  if (!isHot && !isCold) return 0;
+
+  const tolerance = isHot ? genome.heatTolerance : genome.coldTolerance;
+  const exposure = isHot ? localTempC - 38 : 4 - localTempC;
+  const severity = clamp(exposure / THERMAL_STRESS_RANGE_C, 0, 1);
+  return (THERMAL_STRESS_BASE + severity * THERMAL_STRESS_MAX)
+    * (1 - clamp(tolerance, 0, 1) * THERMAL_TOLERANCE_FACTOR);
+}
 
 export function getSlimeRestitution(slime: ImpactMaterial): number {
   return clamp(

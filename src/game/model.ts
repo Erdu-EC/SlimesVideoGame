@@ -159,6 +159,8 @@ export interface SlimeState {
   targetY: number;
   homeX: number;
   homeY: number;
+  moveTargetX: number;
+  moveTargetY: number;
   order: SlimeOrder;
   orderTargetId: string | null;
   reaction: SlimeReaction;
@@ -181,6 +183,7 @@ export interface SlimeState {
   decisionTimer: number;
   decisionCount: number;
   socialCooldown: number;
+  baitCalmRemaining: number;
   patchCooldown: number;
   selected: boolean;
   generation: number;
