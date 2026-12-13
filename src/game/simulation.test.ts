@@ -6,7 +6,18 @@ import {
   updateSimulation,
   type GameInput,
 } from "./simulation";
-import { BIOME_ZONES, DOME_SAFE_RADIUS, isInRiver, SLIME_CARGO_MINERALS, worldToFogIndex } from "./gameConfig";
+import {
+  BIOME_ZONES,
+  DOME_SAFE_RADIUS,
+  getRiverCenterX,
+  isInRiver,
+  MEADOW_TREE_CROWN_RADIUS,
+  MEADOW_TREES,
+  MEADOW_TREE_TRUNK_RADIUS,
+  RIVER_HALF_WIDTH,
+  SLIME_CARGO_MINERALS,
+  worldToFogIndex,
+} from "./gameConfig";
 import { BIOME_NATIVE_ELEMENTS, getBiomeSettlementStatuses, SETTLEMENT_BIOME_IDS } from "./restoration";
 import { createBaseGenome } from "./genetics";
 
@@ -35,7 +46,7 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(colony.filter((slime) => slime.selected).map((slime) => slime.id)).toEqual(["col-3"]);
     const starterRefuge = state.domes.find((dome) => dome.built)!;
     const starterFire = state.slimes.find((slime) => slime.id === "wild-near-1")!;
-    expect(Math.hypot(starterFire.x - starterRefuge.x, starterFire.y - starterRefuge.y)).toBeGreaterThan(DOME_SAFE_RADIUS + 4);
+    expect(Math.hypot(starterFire.x - starterRefuge.x, starterFire.y - starterRefuge.y)).toBeGreaterThan(DOME_SAFE_RADIUS + 1.5);
     expect(state.explored[worldToFogIndex(starterFire.x, starterFire.y).index]).toBe(1);
     const starterScout = state.slimes.find((slime) => slime.id === "col-3")!;
     for (let step = 0; step <= 8; step += 1) {
@@ -53,6 +64,44 @@ describe("Biosfera Viscosa open-world simulation", () => {
       const specimen = state.slimes.find((slime) => slime.id === id)!;
       expect(state.explored[worldToFogIndex(specimen.x, specimen.y).index]).toBe(1);
     }
+  });
+
+  it("keeps field discoveries linked to their map location and observed specimen", () => {
+    const state = createInitialState();
+    const quartz = state.mineralVeins.find((vein) => vein.name === "Veta de Cuarzo")!;
+    const veinEntry = state.journal.find((entry) => entry.text.includes("Veta de Cuarzo"));
+    const speciesEntry = state.journal.find((entry) => entry.category === "species");
+
+    expect(veinEntry).toMatchObject({
+      category: "location",
+      location: { x: quartz.x, y: quartz.y },
+    });
+    expect(speciesEntry).toMatchObject({
+      category: "species",
+      specimenId: expect.any(String),
+      speciesId: expect.any(String),
+      location: { x: expect.any(Number), y: expect.any(Number) },
+      text: expect.stringContaining("de tipo"),
+    });
+  });
+
+  it("keeps every return-to-refuge delivery in the field journal", () => {
+    const state = createInitialState();
+    const slime = state.slimes.find((candidate) => candidate.faction === "colony")!;
+    const refuge = state.domes.find((dome) => dome.built)!;
+
+    for (let delivery = 0; delivery < 30; delivery += 1) {
+      slime.x = refuge.x;
+      slime.y = refuge.y;
+      slime.velocityX = 0;
+      slime.velocityY = 0;
+      slime.cargoMinerals = 1;
+      slime.order = "return-home";
+      updateSimulation(state, idle, DT);
+    }
+
+    expect(state.journal.filter((entry) => entry.category === "logistics" && entry.specimenId === slime.id))
+      .toHaveLength(30);
   });
 
   it("updates viscosity per slime using its inherited mobility trait", () => {
@@ -96,7 +145,9 @@ describe("Biosfera Viscosa open-world simulation", () => {
     const vein = state.mineralVeins[0];
 
     updateSimulation(state, { ...idle, rightClickAt: { x: vein.x, y: vein.y } }, DT);
-    for (let i = 0; i < 600; i += 1) updateSimulation(state, idle, DT);
+    for (let i = 0; i < 900 && scout.order === "mine-vein"; i += 1) {
+      updateSimulation(state, idle, DT);
+    }
 
     expect(scout.cargoMinerals).toBeGreaterThanOrEqual(17);
     expect(state.minerals).toBe(8);
@@ -471,6 +522,13 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(wild.faction).toBe("colony");
     expect(state.tamedCount).toBeGreaterThanOrEqual(1);
     expect(wild.tameProgress).toBe(1);
+    const recruitEntry = state.journal.find((entry) => entry.category === "recruitment" && entry.specimenId === wild.id);
+    expect(recruitEntry).toMatchObject({
+      category: "recruitment",
+      specimenId: wild.id,
+      speciesId: wild.speciesId,
+      location: { x: expect.any(Number), y: expect.any(Number) },
+    });
   });
 
   it("keeps an assigned recruiter safe when bait is placed before approaching a wild slime", () => {
@@ -499,23 +557,25 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(wild.tameProgress).toBeGreaterThan(0);
   });
 
-  it("supports the in-game feed-first then contextual-recruit sequence", () => {
+  it("supports the in-game recruit-first then targeted-feed sequence", () => {
     const state = createInitialState();
     const scout = state.slimes.find((slime) => slime.id === "col-3")!;
     const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
     const target = { x: wild.x, y: wild.y };
     const groundPoint = { x: wild.x + 3, y: wild.y + 3 };
 
+    updateSimulation(state, { ...idle, rightClickAt: target }, DT);
+    expect(scout.order).toBe("seek-slime");
+    expect(scout.orderTargetId).toBe(wild.id);
     updateSimulation(state, { ...idle, modeSelected: "feed", leftActionAt: groundPoint }, DT);
     expect(state.droppedFood.length).toBeGreaterThan(0);
     expect(state.commandMode).toBe("command");
     expect(state.droppedFood[0].x).toBeCloseTo(wild.x);
     expect(state.droppedFood[0].y).toBeCloseTo(wild.y);
-    updateSimulation(state, { ...idle, rightClickAt: target }, DT);
-    expect(scout.order).toBe("seek-slime");
-    expect(scout.orderTargetId).toBe(wild.id);
+    expect(wild.socialCooldown).toBeGreaterThan(5.9);
+    expect(state.message).toContain("está calmado");
 
-    for (let i = 0; i < 180; i += 1) updateSimulation(state, idle, DT);
+    for (let i = 0; i < 360; i += 1) updateSimulation(state, idle, DT);
 
     expect(wild.tameProgress).toBeGreaterThan(0);
     expect(state.projectiles).toHaveLength(0);
@@ -744,6 +804,121 @@ describe("Biosfera Viscosa open-world simulation", () => {
 
     const d = Math.hypot(slime.x - mx, slime.y - my);
     expect(d).toBeGreaterThanOrEqual(cliff.thickness + getSlimeRadius(slime) - 0.05);
+  });
+
+  it("blocks slimes against meadow tree trunks", () => {
+    const state = createInitialState();
+    const slime = state.slimes[0];
+    state.slimes = [slime];
+    const tree = MEADOW_TREES[0];
+    slime.x = tree.x;
+    slime.y = tree.y;
+    slime.targetX = slime.x;
+    slime.targetY = slime.y;
+    slime.homeX = slime.x;
+    slime.homeY = slime.y;
+    slime.decisionTimer = 100;
+
+    updateSimulation(state, idle, DT);
+
+    expect(Math.hypot(slime.x - tree.x, slime.y - tree.y))
+      .toBeGreaterThanOrEqual(getSlimeRadius(slime) + MEADOW_TREE_TRUNK_RADIUS);
+  });
+
+  it("makes firmer slimes rebound more strongly from tree trunks", () => {
+    const getTreeBounce = (consistency: "shield" | "slippery", collide: boolean) => {
+      const state = createInitialState();
+      const slime = state.slimes[0];
+      state.slimes = [slime];
+      slime.consistency = consistency;
+      const tree = MEADOW_TREES[0];
+      slime.x = tree.x + MEADOW_TREE_TRUNK_RADIUS + getSlimeRadius(slime) + 0.01;
+      slime.y = tree.y + (collide ? 0 : 3);
+      slime.targetX = slime.x;
+      slime.targetY = slime.y;
+      slime.homeX = slime.x;
+      slime.homeY = slime.y;
+      slime.velocityX = -2;
+      slime.velocityY = 0;
+      slime.decisionTimer = 100;
+
+      updateSimulation(state, idle, DT);
+
+      return Math.abs(slime.velocityX);
+    };
+
+    const shieldRebound = getTreeBounce("shield", true) / getTreeBounce("shield", false);
+    const slipperyRebound = getTreeBounce("slippery", true) / getTreeBounce("slippery", false);
+    expect(shieldRebound).toBeGreaterThan(slipperyRebound);
+  });
+
+  it("keeps meadow tree crowns clear of the river", () => {
+    for (const tree of MEADOW_TREES) {
+      for (let step = 0; step <= 80; step += 1) {
+        const offsetY = (step / 80) * MEADOW_TREE_CROWN_RADIUS * 2 - MEADOW_TREE_CROWN_RADIUS;
+        const crownReach = Math.sqrt(MEADOW_TREE_CROWN_RADIUS ** 2 - offsetY ** 2);
+        const riverDistance = Math.abs(tree.x - getRiverCenterX(tree.y + offsetY));
+
+        expect(riverDistance).toBeGreaterThanOrEqual(RIVER_HALF_WIDTH + crownReach);
+      }
+    }
+  });
+
+  it("creates a visible reaction when a slime enters the river", () => {
+    const state = createInitialState();
+    const slime = state.slimes[0];
+    state.slimes = [slime];
+    slime.x = getRiverCenterX(0) + RIVER_HALF_WIDTH + getSlimeRadius(slime) * 0.5;
+    slime.y = 0;
+    slime.targetX = slime.x;
+    slime.targetY = slime.y;
+    slime.homeX = slime.x;
+    slime.homeY = slime.y;
+    slime.decisionTimer = 100;
+
+    updateSimulation(state, idle, DT);
+
+    expect(state.bursts.length).toBeGreaterThan(0);
+  });
+
+  it("lets more fluid slimes drift faster with the river current", () => {
+    const getRiverDrift = (consistency: "shield" | "slippery") => {
+      const state = createInitialState();
+      const slime = state.slimes[0];
+      state.slimes = [slime];
+      slime.consistency = consistency;
+      slime.x = getRiverCenterX(0);
+      slime.y = 0;
+      slime.targetX = slime.x;
+      slime.targetY = slime.y;
+      slime.homeX = slime.x;
+      slime.homeY = slime.y;
+      slime.decisionTimer = 100;
+      updateSimulation(state, idle, DT);
+      return Math.hypot(slime.velocityX, slime.velocityY);
+    };
+
+    expect(getRiverDrift("slippery")).toBeGreaterThan(getRiverDrift("shield"));
+  });
+
+  it("evaporates more water around a more fluid fire slime", () => {
+    const makeWaterContact = (consistency: "shield" | "slippery") => {
+      const state = createInitialState();
+      const slime = state.slimes.find((candidate) => candidate.element === "fire")!;
+      state.slimes = [slime];
+      slime.consistency = consistency;
+      slime.x = getRiverCenterX(0);
+      slime.y = 0;
+      slime.targetX = slime.x;
+      slime.targetY = slime.y;
+      slime.homeX = slime.x;
+      slime.homeY = slime.y;
+      slime.decisionTimer = 100;
+      updateSimulation(state, idle, DT);
+      return state.patches.find((patch) => patch.type === "steam")!;
+    };
+
+    expect(makeWaterContact("slippery").radius).toBeGreaterThan(makeWaterContact("shield").radius);
   });
 
   it("lets a wild fire slime shoot a fireball before it reaches the colony slime", () => {

@@ -4,6 +4,13 @@ export const WORLD_X_LIMIT = 140;
 export const WORLD_Y_LIMIT = 105;
 export const WORLD_CONTENT_SCALE = 1.35;
 
+export const MEADOW_TREE_TRUNK_RADIUS = 0.75;
+export const MEADOW_TREE_CROWN_RADIUS = 1.15;
+export const MEADOW_TREES: readonly { x: number; y: number }[] = [
+  { x: -9, y: -11 }, { x: -11, y: -18 }, { x: 11, y: -10 }, { x: -11, y: 1 }, { x: -8, y: 8 },
+  { x: -3, y: 12 }, { x: 6, y: 12 }, { x: 18, y: -5 }, { x: -14, y: -14 }, { x: 12, y: 18 },
+];
+
 export const FOG_COLS = 78;
 export const FOG_ROWS = 58;
 
@@ -40,6 +47,12 @@ export const ELEMENT_LABELS: Readonly<Record<SlimeElement, string>> = {
   acid: "Ácido",
   magma: "Magma",
   flash: "Destello",
+};
+
+export const CONSISTENCY_LABELS: Readonly<Record<SlimeConsistency, string>> = {
+  shield: "acorazado",
+  slippery: "ágil",
+  gelatin: "gelatinoso",
 };
 
 export const ELEMENT_COLORS: Readonly<Record<SlimeElement, number>> = {

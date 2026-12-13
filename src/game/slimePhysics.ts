@@ -7,7 +7,48 @@ const CONSISTENCY_SOFTNESS: Readonly<Record<SlimeState["consistency"], number>> 
   gelatin: 1,
 };
 
+const CONSISTENCY_RESTITUTION: Readonly<Record<SlimeState["consistency"], number>> = {
+  shield: 0.72,
+  slippery: 0.28,
+  gelatin: 0.62,
+};
+
 type ContactMaterial = Pick<SlimeState, "viscosity" | "solidification" | "liquefaction">;
+type WaterMaterial = Pick<SlimeState, "consistency" | "viscosity" | "solidification" | "liquefaction">;
+type ImpactMaterial = Pick<SlimeState, "consistency" | "viscosity" | "solidification" | "liquefaction">;
+
+export function getSlimeRestitution(slime: ImpactMaterial): number {
+  return clamp(
+    CONSISTENCY_RESTITUTION[slime.consistency]
+      * (1 - clamp(slime.viscosity, 0.06, 1) * 0.3)
+      * (1 + clamp(slime.solidification, 0, 1) * 0.35 - clamp(slime.liquefaction, 0, 1) * 0.45),
+    0.05,
+    0.9,
+  );
+}
+
+export function getSlimeWaterBuoyancy(
+  slime: Pick<SlimeState, "element" | "localTempC" | "solidification" | "liquefaction">,
+): number {
+  const coldness = clamp((18 - slime.localTempC) / 36, 0, 1);
+  return clamp(
+    0.7 + coldness * 0.1 + (slime.element === "ice" ? 0.16 : 0)
+      + slime.liquefaction * 0.08 - slime.solidification * 0.15,
+    0.5,
+    1,
+  );
+}
+
+export function getSlimeCurrentResponse(slime: WaterMaterial): number {
+  const consistencyResponse = slime.consistency === "shield" ? 0.32 : slime.consistency === "slippery" ? 1.15 : 0.78;
+  return clamp(
+    getSlimeFluidity(slime)
+      * consistencyResponse
+      * (1 + slime.liquefaction * 0.4 - slime.solidification * 0.25),
+    0.08,
+    1.3,
+  );
+}
 
 export function getSlimeViscosity(
   slime: Pick<SlimeState, "consistency" | "genome" | "localTempC" | "solidification" | "liquefaction">,

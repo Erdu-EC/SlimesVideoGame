@@ -1,6 +1,7 @@
 import {
   BREED_COST_NUTRIENTS,
   BIOME_ZONES,
+  CONSISTENCY_LABELS,
   DOME_BUILD_COST_MINERALS,
   DOME_SAFE_RADIUS,
   ELEMENT_COLORS,
@@ -13,7 +14,7 @@ import {
   WORLD_Y_LIMIT,
   worldToFogIndex,
 } from "../game/gameConfig";
-import type { CommandMode, GameState, SlimeElement, WorldPoint } from "../game/model";
+import type { CommandMode, GameState, JournalCategory, SlimeElement, WorldPoint } from "../game/model";
 import { BIOME_NATIVE_ELEMENTS, getBiomeSettlementStatuses } from "../game/restoration";
 import { getCampaignObjective } from "../game/objectives";
 import { getGenomeTraits } from "../game/genetics";
@@ -65,6 +66,7 @@ const ORDER_LABELS: Record<GameState["slimes"][number]["order"], string> = {
 };
 
 type FieldSection = "journal" | "roster" | "species";
+type JournalFilter = "all" | "species" | "locations" | "expedition";
 
 const FIELD_SECTIONS: readonly { id: FieldSection; icon: string; label: string; title: string }[] = [
   { id: "journal", icon: "▤", label: "Diario", title: "Diario de campo" },
@@ -72,11 +74,39 @@ const FIELD_SECTIONS: readonly { id: FieldSection; icon: string; label: string; 
   { id: "species", icon: "✧", label: "Especies", title: "Registro biológico" },
 ];
 
-const CONSISTENCY_LABELS: Readonly<Record<GameState["slimes"][number]["consistency"], string>> = {
-  shield: "acorazado",
-  slippery: "ágil",
-  gelatin: "gelatinoso",
+const JOURNAL_FILTERS: readonly { id: JournalFilter; label: string }[] = [
+  { id: "all", label: "Todo" },
+  { id: "species", label: "Especies" },
+  { id: "locations", label: "Lugares" },
+  { id: "expedition", label: "Expedición" },
+];
+
+const JOURNAL_CATEGORY_LABELS: Readonly<Record<JournalCategory, string>> = {
+  location: "Lugar",
+  species: "Biología",
+  recruitment: "Reclutamiento",
+  research: "Investigación",
+  ecology: "Ecología",
+  logistics: "Logística",
 };
+
+function journalCategory(entry: GameState["journal"][number]): JournalCategory {
+  return entry.category ?? "ecology";
+}
+
+function journalMatchesFilter(entry: GameState["journal"][number], filter: JournalFilter): boolean {
+  const category = journalCategory(entry);
+  if (filter === "all") return true;
+  if (filter === "species") return category === "species";
+  if (filter === "locations") return category === "location";
+  return category !== "species" && category !== "location";
+}
+
+function formatJournalTime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
+  const remainder = Math.floor(seconds % 60).toString().padStart(2, "0");
+  return `${minutes}:${remainder}`;
+}
 
 const CONSISTENCY_ORB_ELASTICITY: Readonly<Record<GameState["slimes"][number]["consistency"], number>> = {
   shield: 0.55,
@@ -94,8 +124,11 @@ const GENOME_STATS = [
 
 export class Hud {
   private readonly root: HTMLElement;
+  private readonly objectivesPanel: HTMLElement;
+  private readonly objectivesToggle: HTMLButtonElement;
   private readonly statsText: HTMLElement;
   private readonly exploreFill: HTMLElement;
+  private readonly campaignDetails: HTMLDetailsElement;
   private readonly campaignSummary: HTMLElement;
   private readonly goalsList: HTMLElement;
   private readonly mission: HTMLElement;
@@ -117,6 +150,9 @@ export class Hud {
   private readonly speciesSearch: HTMLInputElement;
   private readonly speciesElementFilter: HTMLSelectElement;
   private readonly speciesList: HTMLElement;
+  private readonly journalSummary: HTMLElement;
+  private readonly journalSearch: HTMLInputElement;
+  private readonly journalFilterButtons = new Map<JournalFilter, HTMLButtonElement>();
   private readonly rosterSummary: HTMLElement;
   private readonly rosterList: HTMLElement;
   private readonly message: HTMLElement;
@@ -125,12 +161,14 @@ export class Hud {
   private readonly minimapCtx: CanvasRenderingContext2D;
   private readonly unitCard: HTMLElement;
   private readonly modeButtons = new Map<CommandMode, HTMLButtonElement>();
-  private lastJournalLen = -1;
+  private lastJournalSignature = "";
+  private lastJournalEntries: GameState["journal"] | null = null;
   private lastSpeciesSignature = "";
   private lastRosterSignature = "";
   private lastState: GameState | null = null;
   private activeObjective: ReturnType<typeof getCampaignObjective> | null = null;
   private activeFieldSection: FieldSection | null = null;
+  private activeJournalFilter: JournalFilter = "all";
 
   constructor(
     container: HTMLElement,
@@ -145,21 +183,20 @@ export class Hud {
 
     // TOP-LEFT: Resources, current expedition and campaign roadmap
     const topLeft = el("section", "bv-panel bv-top-left");
+    this.objectivesPanel = topLeft;
     topLeft.classList.add("is-compact");
     const objectivesHeading = el("div", "bv-objectives-heading");
     const objectivesToggle = el("button", "bv-objectives-toggle");
+    this.objectivesToggle = objectivesToggle;
     objectivesToggle.type = "button";
     objectivesToggle.setAttribute("aria-controls", "bv-objective-stats bv-objective-exploration-progress bv-objective-guidance bv-objective-campaign");
     objectivesToggle.setAttribute("aria-expanded", "false");
     objectivesToggle.setAttribute("aria-label", "Mostrar detalles de objetivos");
     objectivesToggle.title = "Mostrar detalles de objetivos";
     objectivesToggle.addEventListener("click", () => {
-      const expanded = objectivesToggle.getAttribute("aria-expanded") !== "true";
-      topLeft.classList.toggle("is-compact", !expanded);
-      objectivesToggle.setAttribute("aria-expanded", String(expanded));
-      const label = expanded ? "Ocultar detalles de objetivos" : "Mostrar detalles de objetivos";
-      objectivesToggle.setAttribute("aria-label", label);
-      objectivesToggle.title = label;
+      const expanded = topLeft.classList.contains("is-compact");
+      if (expanded) this.setFieldSection(null);
+      this.setObjectivesExpanded(expanded);
     });
     objectivesHeading.append(
       el("h2", "bv-title", "Objetivos de colonia"),
@@ -207,6 +244,7 @@ export class Hud {
     }
 
     const campaignDetails = el("details", "bv-campaign-details");
+    this.campaignDetails = campaignDetails;
     campaignDetails.id = "bv-objective-campaign";
     this.campaignSummary = el("summary", "bv-campaign-summary");
     campaignDetails.append(this.campaignSummary, this.goalsList);
@@ -260,8 +298,33 @@ export class Hud {
 
     const journalSection = el("section", "bv-field-section");
     journalSection.setAttribute("aria-label", "Descubrimientos recientes");
+    this.journalSummary = el("p", "bv-journal-summary");
+    const journalControls = el("div", "bv-journal-controls");
+    this.journalSearch = el("input", "bv-journal-search");
+    this.journalSearch.type = "search";
+    this.journalSearch.placeholder = "Buscar hallazgo o evento";
+    this.journalSearch.setAttribute("aria-label", "Buscar en el diario de campo");
+    this.journalSearch.addEventListener("input", () => {
+      if (this.lastState) this.renderJournal(this.lastState);
+    });
+    const journalFilters = el("div", "bv-journal-filters");
+    for (const filter of JOURNAL_FILTERS) {
+      const button = el("button", "bv-journal-filter", filter.label);
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(filter.id === this.activeJournalFilter));
+      button.addEventListener("click", () => {
+        this.activeJournalFilter = filter.id;
+        for (const [id, filterButton] of this.journalFilterButtons) {
+          filterButton.setAttribute("aria-pressed", String(id === this.activeJournalFilter));
+        }
+        if (this.lastState) this.renderJournal(this.lastState);
+      });
+      this.journalFilterButtons.set(filter.id, button);
+      journalFilters.append(button);
+    }
+    journalControls.append(this.journalSearch, journalFilters);
     this.logList = el("div", "bv-journal-list");
-    journalSection.append(this.logList);
+    journalSection.append(this.journalSummary, journalControls, this.logList);
     fieldPanel.append(journalSection);
     this.fieldSections.set("journal", journalSection);
 
@@ -306,6 +369,9 @@ export class Hud {
         const activeSection = this.activeFieldSection;
         this.setFieldSection(null);
         this.fieldButtons.get(activeSection)?.focus();
+      } else if (event.key === "Escape" && !this.objectivesPanel.classList.contains("is-compact")) {
+        this.setObjectivesExpanded(false);
+        this.objectivesToggle.focus();
       }
     });
 
@@ -351,7 +417,7 @@ export class Hud {
         icon: "✦",
         label: "Alimentar",
         cost: `${FEED_COST_NUTRIENTS} Nutr.`,
-        title: "Primero pulsa 2 y deja néctar junto al salvaje; después asígnale un reclutador con clic derecho.",
+        title: "Haz clic derecho en un salvaje para asignar un reclutador; luego pulsa 2 para alimentar a ese objetivo.",
       },
       { mode: "build-dome", key: "3", icon: "⌂", label: "Biocúpula", cost: `${DOME_BUILD_COST_MINERALS} Min.`, title: "Construye en una plaza explorada; requiere dos slimes de colonia cerca." },
       { key: "4", icon: "⊕", label: "Criar", cost: `${BREED_COST_NUTRIENTS} Nutr.`, action: () => this.onBreed() },
@@ -397,6 +463,7 @@ export class Hud {
     this.exploreFill.style.width = `${pct}%`;
     this.updateRoster(state);
     this.updateSpeciesRegistry(state);
+    this.updateJournal(state);
     this.fieldBadges.get("journal")!.textContent = String(state.journal.length);
     this.fieldBadges.get("roster")!.textContent = String(colony);
     this.fieldBadges.get("species")!.textContent = String(state.speciesRegistry.length);
@@ -534,19 +601,6 @@ export class Hud {
       this.unitCard.classList.remove("is-warning");
     }
 
-    if (this.lastJournalLen !== state.journal.length) {
-      this.lastJournalLen = state.journal.length;
-      this.logList.replaceChildren();
-      const recent = state.journal.slice(-4).reverse();
-      if (recent.length === 0) {
-        this.logList.append(el("p", "bv-journal-empty", "Aún no hay descubrimientos. Explora el mapa y observa cómo cambia el ecosistema."));
-      } else {
-        for (const item of recent) {
-          this.logList.append(el("p", "bv-journal-item", item.text));
-        }
-      }
-    }
-
     this.drawMinimap(state, camTarget);
   }
 
@@ -555,7 +609,9 @@ export class Hud {
   }
 
   private setFieldSection(section: FieldSection | null): void {
+    if (section) this.setObjectivesExpanded(false);
     this.activeFieldSection = section;
+    this.root.classList.toggle("has-active-field-section", section !== null);
     this.fieldPanel.hidden = section === null;
     this.fieldPanel.classList.toggle("is-species", section === "species");
     for (const [id, button] of this.fieldButtons) {
@@ -565,6 +621,16 @@ export class Hud {
       this.fieldSections.get(id)!.hidden = !active;
     }
     this.fieldPanelTitle.textContent = FIELD_SECTIONS.find((item) => item.id === section)?.title ?? "";
+  }
+
+  private setObjectivesExpanded(expanded: boolean): void {
+    this.objectivesPanel.classList.toggle("is-compact", !expanded);
+    this.root.classList.toggle("has-expanded-objectives", expanded);
+    this.campaignDetails.open = expanded;
+    this.objectivesToggle.setAttribute("aria-expanded", String(expanded));
+    const label = expanded ? "Ocultar detalles de objetivos" : "Mostrar detalles de objetivos";
+    this.objectivesToggle.setAttribute("aria-label", label);
+    this.objectivesToggle.title = label;
   }
 
   private focusGoal(id: string): void {
@@ -600,7 +666,7 @@ export class Hud {
   private updateSpeciesRegistry(state: GameState): void {
     const signature = state.speciesRegistry
       .map((species) => `${species.id}:${species.specimenIds.length}:${species.generation}:${species.habitats.join(",")}`)
-      .join("|");
+      .join("|") + `#${state.slimes.map((slime) => `${slime.id}:${slime.faction}`).join("|")}`;
     if (signature === this.lastSpeciesSignature) return;
     this.lastSpeciesSignature = signature;
     this.renderSpeciesRegistry(state);
@@ -613,9 +679,13 @@ export class Hud {
       this.speciesSearch.value,
       this.speciesElementFilter.value as SlimeElement || null,
     );
-    this.speciesSummary.textContent = filteredRecords.length === records.length
-      ? `Registro biológico · ${records.length} ${records.length === 1 ? "especie" : "especies"}`
-      : `${filteredRecords.length} de ${records.length} especies`;
+    const hybridCount = records.filter((species) => species.parentSpeciesIds.length >= 2).length;
+    const colonySpeciesCount = new Set(state.slimes
+      .filter((slime) => slime.faction === "colony")
+      .map((slime) => slime.speciesId)).size;
+    this.speciesSummary.textContent =
+      `Atlas · ${records.length} especies · ${hybridCount} híbridos · ${colonySpeciesCount} en colonia` +
+      (filteredRecords.length === records.length ? "" : ` · ${filteredRecords.length} visibles`);
     this.speciesList.replaceChildren();
 
     if (records.length === 0) {
@@ -650,7 +720,10 @@ export class Hud {
         el("span", "bv-species-kind", `${CONSISTENCY_LABELS[species.consistency]} · Gen. ${species.generation}`),
       );
       const specimenCount = el("span", "bv-species-count", String(species.specimenIds.length));
-      specimenCount.setAttribute("aria-label", `${species.specimenIds.length} ejemplares`);
+      specimenCount.setAttribute(
+        "aria-label",
+        `${species.specimenIds.length} ${species.specimenIds.length === 1 ? "ejemplar" : "ejemplares"}`,
+      );
       const signature = el("span", "bv-species-signature");
       signature.setAttribute("role", "img");
       signature.setAttribute("aria-label", `Perfil genético: ${GENOME_STATS.map(({ key, label }) =>
@@ -692,7 +765,16 @@ export class Hud {
       entry.append(el(
         "p",
         "bv-species-meta",
-        `${species.specimenIds.length} ejemplar(es) · ${species.habitats.join(", ") || "hábitat desconocido"}`,
+        `${species.specimenIds.length} ${species.specimenIds.length === 1 ? "ejemplar observado" : "ejemplares observados"} · ` +
+          `${species.habitats.join(", ") || "hábitat desconocido"}`,
+      ));
+      const specimens = state.slimes.filter((slime) => species.specimenIds.includes(slime.id));
+      const colonySpecimens = specimens.filter((slime) => slime.faction === "colony");
+      const wildSpecimens = specimens.filter((slime) => slime.faction === "wild");
+      entry.append(el(
+        "p",
+        "bv-species-meta",
+        `Colonia ${colonySpecimens.length} · Salvajes observados ${wildSpecimens.length}`,
       ));
       if (species.parentSpeciesIds.length > 0) {
         const parents = species.parentSpeciesIds.map((id) => {
@@ -703,7 +785,87 @@ export class Hud {
         }).join(" × ");
         entry.append(el("p", "bv-species-meta", `Linaje: ${parents}`));
       }
+      const representative = colonySpecimens[0] ?? specimens[0];
+      const locate = el("button", "bv-species-locate", representative
+        ? colonySpecimens.length > 0 ? "⌖ Localizar y seleccionar" : "⌖ Localizar ejemplar"
+        : "Ejemplar no presente en el mapa");
+      locate.type = "button";
+      locate.disabled = !representative;
+      locate.addEventListener("click", () => {
+        if (!representative) return;
+        if (representative.faction === "colony") this.onSelectSlimes([representative.id], "replace");
+        this.onMinimapJump({ x: representative.x, y: representative.y });
+      });
+      entry.append(locate);
       this.speciesList.append(entry);
+    }
+  }
+
+  private updateJournal(state: GameState): void {
+    const newest = state.journal[state.journal.length - 1];
+    const signature = `${state.journal.length}:${newest?.id ?? ""}`;
+    if (this.lastJournalEntries === state.journal && signature === this.lastJournalSignature) return;
+    this.lastJournalEntries = state.journal;
+    this.lastJournalSignature = signature;
+    this.renderJournal(state);
+  }
+
+  private renderJournal(state: GameState): void {
+    const query = this.journalSearch.value.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
+    const entries = [...state.journal].reverse().filter((entry) => {
+      if (!journalMatchesFilter(entry, this.activeJournalFilter)) return false;
+      const category = journalCategory(entry);
+      const searchText = `${entry.text} ${JOURNAL_CATEGORY_LABELS[category]}`
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLocaleLowerCase("es");
+      return searchText.includes(query);
+    });
+    this.journalSummary.textContent =
+      `${entries.length} de ${state.journal.length} entradas · archivo de campo`;
+    this.logList.replaceChildren();
+
+    if (entries.length === 0) {
+      this.logList.append(el(
+        "p",
+        "bv-journal-empty",
+        state.journal.length === 0
+          ? "Sin anotaciones. Explora, recluta o regresa con una carga para empezar el diario."
+          : "No hay entradas con este filtro. Prueba otra búsqueda o categoría.",
+      ));
+      return;
+    }
+
+    for (const entry of entries) {
+      const category = journalCategory(entry);
+      const card = el("article", "bv-journal-item");
+      card.dataset.category = category;
+      const heading = el("div", "bv-journal-item-heading");
+      heading.append(
+        el("span", "bv-journal-category", JOURNAL_CATEGORY_LABELS[category]),
+        el("time", "bv-journal-time", formatJournalTime(entry.seconds)),
+      );
+      const text = el("p", "bv-journal-item-text", entry.text);
+      card.append(heading, text);
+
+      if (entry.location || entry.specimenId) {
+        const locate = el("button", "bv-journal-locate", "⌖ Localizar en el mapa");
+        locate.type = "button";
+        locate.addEventListener("click", () => {
+          const specimen = entry.specimenId
+            ? state.slimes.find((slime) => slime.id === entry.specimenId)
+            : undefined;
+          const matchingColony = entry.speciesId
+            ? state.slimes.find((slime) => slime.speciesId === entry.speciesId && slime.faction === "colony")
+            : undefined;
+          const selectable = specimen?.faction === "colony" ? specimen : matchingColony;
+          if (selectable) this.onSelectSlimes([selectable.id], "replace");
+          const point = specimen ?? matchingColony ?? entry.location;
+          if (point) this.onMinimapJump({ x: point.x, y: point.y });
+        });
+        card.append(locate);
+      }
+      this.logList.append(card);
     }
   }
 

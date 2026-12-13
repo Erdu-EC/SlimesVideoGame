@@ -6,6 +6,8 @@ import {
   FOG_ROWS,
   isInRiver,
   getRiverCenterX,
+  MEADOW_TREE_CROWN_RADIUS,
+  MEADOW_TREES,
   RIVER_HALF_WIDTH,
   WORLD_CONTENT_SCALE,
   WORLD_X_LIMIT,
@@ -234,10 +236,12 @@ export class OpenWorld {
       const prog = 1 - b.timeRemaining / b.duration;
       m.visible = true;
       m.position.set(b.x, b.kind === "steam" ? 0.6 + prog * 1.2 : 0.08, b.y);
-      const burstSpread = b.kind === "order" ? 1.8 : b.kind === "divide" ? 2.2 : 3.2;
+      const burstSpread = b.kind === "splash"
+        ? 1.2 + b.intensity * 1.8
+        : b.kind === "order" ? 1.8 : b.kind === "divide" ? 2.2 : 3.2;
       m.scale.setScalar(0.5 + prog * burstSpread);
       m.material.color.setHex(b.color);
-      m.material.opacity = (1 - prog) * 0.85;
+      m.material.opacity = (1 - prog) * 0.85 * b.intensity;
     }
   }
 
@@ -377,17 +381,13 @@ export class OpenWorld {
     // Scattered natural boulders & trees across the meadow for scale & beauty
     const treeMat = new THREE.MeshStandardMaterial({ color: 0x3d6340, roughness: 0.92 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4230, roughness: 0.96 });
-    const treeSpots: Array<[number, number]> = [
-      [-9, -11], [-4, -14], [4, -10], [-11, 1], [-8, 8],
-      [-3, 12], [6, 12], [9, -2], [-14, -14], [12, 18],
-    ];
-    for (const [x, z] of treeSpots) {
+    for (const { x, y } of MEADOW_TREES) {
       const tree = new THREE.Group();
-      tree.position.set(x, 0, z);
+      tree.position.set(x, 0, y);
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 1.4, 7), trunkMat);
       trunk.position.y = 0.7;
       tree.add(trunk);
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), treeMat);
+      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(MEADOW_TREE_CROWN_RADIUS, 1), treeMat);
       crown.position.y = 1.9;
       crown.castShadow = true;
       tree.add(crown);

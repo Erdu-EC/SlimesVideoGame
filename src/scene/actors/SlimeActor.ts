@@ -4,9 +4,10 @@ import {
   SLIME_GROWTH_SCALE_RANGE,
   SLIME_MIN_GROWTH_SCALE,
   SLIME_REPRODUCTIVE_ANIMATION_SECONDS,
+  isInRiver,
 } from "../../game/gameConfig";
 import type { SlimeState } from "../../game/model";
-import { getSlimeFluidity, getSlimeSoftness } from "../../game/slimePhysics";
+import { getSlimeFluidity, getSlimeSoftness, getSlimeWaterBuoyancy } from "../../game/slimePhysics";
 
 const CORE_COLORS: Readonly<Record<SlimeState["element"], number>> = {
   neutral: 0xd4ffe4,
@@ -190,12 +191,15 @@ export class SlimeActor {
     this.setConsistencyScale(slime.consistency);
   }
 
-  update(slime: SlimeState, elapsed: number): void {
+  update(slime: SlimeState, elapsed: number, frozenUnderfoot = false): void {
     if (this.lastElement !== slime.element || this.lastConsistency !== slime.consistency) {
       this.rebuildAppearance(slime);
     }
 
     const speed = Math.hypot(slime.velocityX, slime.velocityY);
+    const floating = isInRiver(slime.x, slime.y) && !frozenUnderfoot
+      ? getSlimeWaterBuoyancy(slime)
+      : 0;
     const travel = THREE.MathUtils.clamp(speed / 1.4, 0, 1);
     const growthScale = SLIME_MIN_GROWTH_SCALE + slime.growth * SLIME_GROWTH_SCALE_RANGE;
     const pPhase = slime.pulsePhase;
@@ -296,7 +300,9 @@ export class SlimeActor {
       this.baseScale.y * growthScale * emergenceScale * (1 - squash + Math.sin(pPhase) * 0.035 + tameCelebration * 0.22 + divisionPulse * 0.2 + fusionPulse * 0.12),
       this.baseScale.z * growthScale * emergenceScale * (1 + stretch * 0.5 + impactSpread + attackPulse * 0.48 - tameCelebration * 0.04 - divisionPulse * 0.12 + fusionPulse * 0.12),
     );
-    this.body.position.y = (0.45 * growthScale + hop + attackPulse * 0.1 + tameCelebration * 0.38 - hurtPulse * 0.08) * emergenceScale;
+    const waterBob = floating * (0.045 + Math.sin(elapsed * 2.7 + this.phase) * 0.035);
+    this.body.position.y = (0.45 * growthScale + hop + attackPulse * 0.1 + tameCelebration * 0.38 - hurtPulse * 0.08) * emergenceScale
+      + waterBob;
 
     const corePulse = 0.82 + Math.sin(elapsed * (2.6 + slime.genome.luminescence * 3.2) + this.phase) * 0.18;
     this.coreBaseColor.setHex(CORE_COLORS[slime.element]);

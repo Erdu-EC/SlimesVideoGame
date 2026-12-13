@@ -8,16 +8,21 @@ import {
   DOME_RECOVERY_RATE,
   DOME_SAFE_RADIUS,
   DOME_BUILD_COST_MINERALS,
+  CONSISTENCY_LABELS,
   ELEMENT_COLORS,
   EXPEDITION_ENERGY_DRAIN,
   ELEMENT_LABELS,
   FEED_COST_NUTRIENTS,
   FOG_COLS,
   FOG_ROWS,
+  getRiverCenterX,
   isInRiver,
+  MEADOW_TREES,
+  MEADOW_TREE_TRUNK_RADIUS,
   MAX_DROPPED_FOOD,
   MAX_PATCHES,
   MAX_SLIMES,
+  RIVER_HALF_WIDTH,
   SLIME_CARGO_MINERALS,
   SLIME_GROWTH_RATE,
   SLIME_GROWTH_SCALE_RANGE,
@@ -31,6 +36,8 @@ import {
 import type {
   GameInput,
   GameState,
+  JournalCategory,
+  JournalEntry,
   PatchType,
   SlimeConsistency,
   SlimeElement,
@@ -41,7 +48,13 @@ import type {
 } from "./model";
 import { getBiomeSettlementStatuses } from "./restoration";
 import { createBaseGenome, getGenomeTraits, getSpeciesId, mixGenomes } from "./genetics";
-import { getSlimeContactFriction, getSlimeViscosity } from "./slimePhysics";
+import {
+  getSlimeContactFriction,
+  getSlimeCurrentResponse,
+  getSlimeFluidity,
+  getSlimeRestitution,
+  getSlimeViscosity,
+} from "./slimePhysics";
 import { getFieldResearchStatus } from "./research";
 
 export type * from "./model";
@@ -56,12 +69,6 @@ const SLIME_BASE_MASS: Readonly<Record<SlimeConsistency, number>> = {
   shield: 1.65,
   slippery: 0.72,
   gelatin: 1.0,
-};
-
-const SLIME_RESTITUTION: Readonly<Record<SlimeConsistency, number>> = {
-  shield: 0.72,
-  slippery: 0.28,
-  gelatin: 0.62,
 };
 
 const GLOW_CAVE = BIOME_ZONES.find((biome) => biome.id === "glow-caves")!;
@@ -147,7 +154,12 @@ function defendWildSlime(state: GameState, challenger: SlimeState, wild: SlimeSt
   } else if (wild.consistency === "shield" && wild.element === "neutral") {
     wild.solidification = Math.min(1, wild.solidification + delta * 0.4);
   }
-  logLaw(state, "wild-resist", `¡El slime salvaje de ${wild.label} contraataca! Su elemento y consistencia definen su defensa.`);
+  logLaw(
+    state,
+    "wild-resist",
+    `¡El slime salvaje de ${wild.label} contraataca! Su elemento y consistencia definen su defensa.`,
+    { category: "ecology", location: wild, specimenId: wild.id, speciesId: wild.speciesId },
+  );
 }
 
 function launchCombatProjectile(
@@ -260,7 +272,7 @@ export function createInitialState(): GameState {
     makeSlime("wild-acid-3", "wild", "acid", "shield", -40, 32, 3.9),
 
     // Friendly nearby scouts along the outward passes to discover early!
-    makeSlime("wild-near-1", "wild", "fire", "gelatin", -12.5, -8.5, 1.1),
+    makeSlime("wild-near-1", "wild", "fire", "gelatin", -13.5, -11, 1.1),
     makeSlime("wild-near-2", "wild", "glow", "slippery", 19, 9, 2.6),
   ];
 
@@ -298,7 +310,7 @@ export function createInitialState(): GameState {
       { id: "food-10", kind: "protein-mushroom", x: -56, y: -26, amount: 100, maxAmount: 100, regrows: true },
     ],
     mineralVeins: [
-      { id: "vein-1", name: "Veta de Cuarzo", x: -10, y: 12, amount: 34, maxAmount: 34, depleted: false },
+      { id: "vein-1", name: "Veta de Cuarzo", x: -10, y: 8, amount: 34, maxAmount: 34, depleted: false },
       { id: "vein-2", name: "Veta de Azufre", x: -34, y: 21, amount: 110, maxAmount: 110, depleted: false },
       { id: "vein-3", name: "Veta de Obsidiana", x: -52, y: -14, amount: 120, maxAmount: 120, depleted: false },
       { id: "vein-4", name: "Veta Glacial", x: 36, y: -28, amount: 100, maxAmount: 100, depleted: false },
@@ -535,7 +547,11 @@ function dropFood(state: GameState, pt: WorldPoint): void {
     notify(state, `Necesitas ${FEED_COST_NUTRIENTS} nutrientes. Recolecta en los arbustos.`);
     return;
   }
-  const nearbyWild = findClosestSlime(state, pt, "wild", 12);
+  const activeWildId = state.slimes.find((slime) =>
+    slime.faction === "colony" && slime.selected && slime.order === "seek-slime",
+  )?.orderTargetId;
+  const activeWild = state.slimes.find((slime) => slime.id === activeWildId && slime.faction === "wild");
+  const nearbyWild = activeWild ?? findClosestSlime(state, pt, "wild", 12);
   const dropPoint = nearbyWild ? { x: nearbyWild.x, y: nearbyWild.y } : pt;
   state.nutrients -= FEED_COST_NUTRIENTS;
   state.sequence += 1;
@@ -546,8 +562,16 @@ function dropFood(state: GameState, pt: WorldPoint): void {
     y: dropPoint.y,
     amount: 180,
   });
+  if (nearbyWild) {
+    nearbyWild.socialCooldown = Math.max(nearbyWild.socialCooldown, 6);
+    nearbyWild.reactionTime = Math.max(nearbyWild.reactionTime, 6);
+    nearbyWild.reaction = "eating";
+    nearbyWild.agitation = Math.min(nearbyWild.agitation, 0.25);
+  }
   spawnBurst(state, dropPoint.x, dropPoint.y, "order", 0xffd266);
-  notify(state, "Néctar atrae salvajes y los calma. Déjalo a su lado antes de asignar un reclutador con clic derecho.");
+  notify(state, nearbyWild
+    ? `Néctar colocado junto a ${nearbyWild.label}; está calmado. Asigna un reclutador con clic derecho para iniciar la confianza.`
+    : "Néctar colocado en el terreno; atraerá al salvaje observado más cercano.");
   state.commandMode = "command";
 }
 
@@ -575,7 +599,12 @@ function tryBuildDomeAt(state: GameState, pt: WorldPoint): void {
   site.buildProgress = 1;
   revealFog(state, site.x, site.y, 13 * WORLD_CONTENT_SCALE);
   spawnBurst(state, site.x, site.y, "fusion", 0x7effcf);
-  logLaw(state, `dome-${site.id}`, `¡${site.name} construida! El equipo ha asegurado un refugio en terreno hostil.`);
+  logLaw(
+    state,
+    `dome-${site.id}`,
+    `¡${site.name} construida! El equipo ha asegurado un refugio en terreno hostil.`,
+    { category: "logistics", location: site },
+  );
   state.commandMode = "command";
 }
 
@@ -627,6 +656,12 @@ function deliverMineralCargo(state: GameState, slime: SlimeState): void {
     state.minerals += delivered;
     slime.cargoMinerals = 0;
     notify(state, `${slime.label} entrega ${Math.floor(delivered)} minerales en ${refuge.name}.`);
+    appendJournalEntry(state, `${slime.label} asegura ${Math.floor(delivered)} minerales al volver a ${refuge.name}.`, {
+      category: "logistics",
+      location: refuge,
+      specimenId: slime.id,
+      speciesId: slime.speciesId,
+    });
   }
   slime.homeX = refuge.x;
   slime.homeY = refuge.y;
@@ -684,7 +719,12 @@ function triggerFusionPair(state: GameState): void {
   state.fusionsCount += 1;
   spawnBurst(state, x, y, "fusion", ELEMENT_COLORS[element]);
   if (isExploredAt(state, child) && registerSpeciesSpecimen(state, child)) {
-    logLaw(state, `cross-${child.speciesId}`, `Nuevo genoma registrado: ${ELEMENT_LABELS[element]} · ${getGenomeTraits(child.genome).join(" / ")}.`);
+    logLaw(
+      state,
+      `cross-${child.speciesId}`,
+      `Nuevo genoma registrado: ${ELEMENT_LABELS[element]} · ${getGenomeTraits(child.genome).join(" / ")}.`,
+      { category: "species", location: child, specimenId: child.id, speciesId: child.speciesId },
+    );
   }
   notify(state, `Cruce incubado: ${a.label} × ${b.label} → ${ELEMENT_LABELS[element]}. Los progenitores permanecen en la colonia.`);
 }
@@ -697,7 +737,7 @@ function evaluateGoals(state: GameState): void {
     state.completedGoals.push(id);
     state.minerals += bonusMinerals;
     state.nutrients += bonusNutrients;
-    logLaw(state, `goal-${id}`, text);
+    logLaw(state, `goal-${id}`, text, { category: "research" });
   };
 
   if (explorePct >= 20) {
@@ -777,10 +817,20 @@ function breedSelectedSlime(state: GameState): void {
   parent.velocityY -= (child.birthOffsetY / separationLength) * 0.24;
   state.slimes.push(child);
   if (isExploredAt(state, child) && registerSpeciesSpecimen(state, child)) {
-    logLaw(state, `breed-${child.speciesId}`, `Mutación registrada: ${getGenomeTraits(child.genome).join(" / ")}.`);
+    logLaw(
+      state,
+      `breed-${child.speciesId}`,
+      `Mutación registrada: ${getGenomeTraits(child.genome).join(" / ")}.`,
+      { category: "species", location: child, specimenId: child.id, speciesId: child.speciesId },
+    );
   }
   spawnBurst(state, parent.x, parent.y, "divide", ELEMENT_COLORS[parent.element]);
-  logLaw(state, `breed-${state.divisionsCount}`, `¡Cría! ${parent.label} produce un nuevo individuo con mutaciones heredables.`);
+  logLaw(
+    state,
+    `breed-${state.divisionsCount}`,
+    `¡Cría! ${parent.label} produce un nuevo individuo con mutaciones heredables.`,
+    { category: "species", location: child, specimenId: child.id, speciesId: child.speciesId },
+  );
 }
 
 function updateSlimes(state: GameState, delta: number): void {
@@ -869,19 +919,33 @@ function updateSlimes(state: GameState, delta: number): void {
 }
 
 function applyElementalGroundEffect(state: GameState, s: SlimeState, delta: number): void {
-  const inWater = isInRiver(s.x, s.y);
+  const slimeRadius = getSlimeRadius(s);
+  const riverDistance = Math.abs(s.x - getRiverCenterX(s.y));
+  const waterDepth = clamp((RIVER_HALF_WIDTH + slimeRadius - riverDistance) / (slimeRadius * 2), 0, 1);
+  const inWater = waterDepth > 0;
   const frozenUnderfoot = state.patches.some((p) => p.type === "frost" && dist(p.x, p.y, s.x, s.y) < p.radius);
+  const fluidity = getSlimeFluidity(s);
 
   // Fire & Magma: scorch ground, melt frost, steam in water!
   if (s.element === "fire" || s.element === "magma") {
     if (inWater && !frozenUnderfoot) {
       if (s.patchCooldown <= 0) {
-        addPatch(state, "steam", s.x, s.y, 1.5, 4.5);
-        spawnBurst(state, s.x, s.y, "steam", 0xe8f6ff);
-        s.patchCooldown = 0.55;
+        const heatIntensity = clamp(
+          (s.element === "magma" ? 1.1 : 0.9) + (0.5 - s.viscosity) * 0.45 - s.solidification * 0.2,
+          0.55,
+          1.35,
+        );
+        addPatch(state, "steam", s.x, s.y, 1.1 + fluidity * 0.55, 3.4 + fluidity * 1.6);
+        spawnBurst(state, s.x, s.y, "steam", 0xe8f6ff, clamp(heatIntensity, 0.3, 1.2));
+        s.patchCooldown = 0.55 + s.viscosity * 0.12;
         s.reaction = "steaming";
         s.reactionTime = 1.0;
-        logLaw(state, "fire-water-steam", "¡El slime de Fuego evapora el agua creando columnas de vapor!");
+        logLaw(state, "fire-water-steam", "¡El slime de Fuego evapora el agua creando columnas de vapor!", {
+          category: "ecology",
+          location: s,
+          specimenId: s.id,
+          speciesId: s.speciesId,
+        });
       }
       s.energy = Math.max(0.1, s.energy - 0.03 * delta);
     } else if (s.patchCooldown <= 0) {
@@ -895,7 +959,12 @@ function applyElementalGroundEffect(state: GameState, s: SlimeState, delta: numb
         p.timeRemaining -= delta * 3.5;
         if (Math.random() < delta * 1.2) {
           addPatch(state, "steam", p.x, p.y, 1.2, 3.5);
-          logLaw(state, "fire-melts-frost", "¡El calor del slime de Fuego derrite el hielo cercano!");
+          logLaw(state, "fire-melts-frost", "¡El calor del slime de Fuego derrite el hielo cercano!", {
+            category: "ecology",
+            location: s,
+            specimenId: s.id,
+            speciesId: s.speciesId,
+          });
         }
       }
     }
@@ -903,10 +972,20 @@ function applyElementalGroundEffect(state: GameState, s: SlimeState, delta: numb
 
   // Ice: leaves frost patches & freezes river crossings!
   if (s.element === "ice" && s.patchCooldown <= 0) {
-    addPatch(state, "frost", s.x, s.y, inWater ? 1.9 : 1.25, 14);
-    s.patchCooldown = inWater ? 0.5 : 0.9;
+    const freezingPower = clamp(
+      0.85 + s.solidification * 0.45 - s.liquefaction * 0.3 + (s.consistency === "shield" ? 0.2 : 0),
+      0.55,
+      1.35,
+    );
+    addPatch(state, "frost", s.x, s.y, inWater ? 1.25 + freezingPower * 0.5 : 1.25, 10 + freezingPower * 4);
+    s.patchCooldown = inWater ? 0.5 + s.viscosity * 0.12 : 0.9;
     if (inWater) {
-      logLaw(state, "ice-freezes-river", "¡El slime de Hielo congela el río formando hielo caminable!");
+      logLaw(state, "ice-freezes-river", "¡El slime de Hielo congela el río formando hielo caminable!", {
+        category: "ecology",
+        location: s,
+        specimenId: s.id,
+        speciesId: s.speciesId,
+      });
     }
   }
 
@@ -930,7 +1009,12 @@ function applyElementalGroundEffect(state: GameState, s: SlimeState, delta: numb
       if (b.integrity <= 0.01) {
         b.cleared = true;
         spawnBurst(state, b.x, b.y, "steam", 0xffffff);
-        logLaw(state, "melt-ice-wall", "¡Paso despejado! Tu slime de Fuego derritió el Muro de Hielo.");
+        logLaw(state, "melt-ice-wall", "¡Paso despejado! Tu slime de Fuego derritió el Muro de Hielo.", {
+          category: "logistics",
+          location: b,
+          specimenId: s.id,
+          speciesId: s.speciesId,
+        });
       }
     } else if (b.kind === "rock-wall" && (s.element === "acid" || s.element === "magma")) {
       b.integrity = Math.max(0, b.integrity - delta * 0.28);
@@ -940,7 +1024,12 @@ function applyElementalGroundEffect(state: GameState, s: SlimeState, delta: numb
       if (b.integrity <= 0.01) {
         b.cleared = true;
         state.minerals += 20;
-        logLaw(state, "dissolve-rock-wall", "¡Derrumbe disuelto! Obtienes +20 minerales y abres paso al Pantano.");
+        logLaw(state, "dissolve-rock-wall", "¡Derrumbe disuelto! Obtienes +20 minerales y abres paso al Pantano.", {
+          category: "logistics",
+          location: b,
+          specimenId: s.id,
+          speciesId: s.speciesId,
+        });
       }
     }
   }
@@ -951,13 +1040,26 @@ function applyElementalGroundEffect(state: GameState, s: SlimeState, delta: numb
     s.patchCooldown = 0.85;
   }
 
-  // River current pushes non-shield slimes unless frozen underfoot!
+  // River current carries slimes according to their water response unless frozen underfoot!
   if (inWater && !frozenUnderfoot) {
+    const flowResponse = getSlimeCurrentResponse(s);
+    const riverSlope = (getRiverCenterX(s.y + 1) - getRiverCenterX(s.y - 1)) * 0.5;
+    const riverLength = Math.hypot(riverSlope, 1);
+    const waterDrag = Math.exp(-delta * waterDepth * (0.9 + s.viscosity * 1.1));
+    s.velocityX *= waterDrag;
+    s.velocityY *= waterDrag;
+    const currentStrength = (0.28 + flowResponse * 1.05) * waterDepth;
+    s.velocityX += (riverSlope / riverLength) * currentStrength * delta;
+    s.velocityY += (1 / riverLength) * currentStrength * delta;
+
     if (s.consistency === "shield") {
       s.solidification = Math.min(1, s.solidification + delta * 0.45);
-      s.velocityY += 0.25 * delta;
-    } else {
-      s.velocityY += 1.25 * delta;
+    }
+
+    if (s.patchCooldown <= 0) {
+      const splashIntensity = clamp(0.15 + flowResponse * 0.55 + waterDepth * 0.25, 0.15, 1.1);
+      spawnBurst(state, s.x, s.y, "splash", 0x7deaff, splashIntensity);
+      s.patchCooldown = 0.45 + s.viscosity * 0.2 + (1 - waterDepth) * 0.18;
     }
   }
 }
@@ -1174,8 +1276,9 @@ function moveSlime(state: GameState, s: SlimeState, delta: number): void {
 
   // Real ground friction: frost/ice is slippery (low friction), scorch/mud has higher drag!
   const onFrost = state.patches.some((p) => p.type === "frost" && dist(p.x, p.y, s.x, s.y) < p.radius);
+  const inWater = isInRiver(s.x, s.y);
   const drag = (1.1 + s.viscosity * 5.2) * (1 + s.solidification * 0.8 - s.liquefaction * 0.45);
-  const friction = onFrost ? drag * 0.32 : drag;
+  const friction = onFrost ? drag * 0.32 : inWater ? drag * 0.68 : drag;
 
   if (d < 0.45) {
     const damping = Math.exp(-friction * (1 + s.solidification * 0.8 - s.liquefaction * 0.25) * delta);
@@ -1192,7 +1295,7 @@ function moveSlime(state: GameState, s: SlimeState, delta: number): void {
     const tvx = (dx / d) * speed;
     const tvy = (dy / d) * speed;
     // Lower traction on frost -> realistic sliding inertia!
-    const traction = (onFrost ? 0.72 : (1.55 + s.viscosity * 2.35))
+    const traction = (onFrost ? 0.72 : (1.55 + s.viscosity * 2.35) * (inWater ? 0.78 : 1))
       * (1 + s.solidification * 0.8 - s.liquefaction * 0.25)
       * (0.8 + clamp(s.genome.mobility, 0, 1) * 0.4);
     const blend = Math.min(1, delta * traction);
@@ -1219,6 +1322,10 @@ function consumeDroppedFood(state: GameState, s: SlimeState, delta: number): voi
 
 function resolveObstacleCollisions(state: GameState, s: SlimeState): void {
   const r = getSlimeRadius(s);
+
+  for (const tree of MEADOW_TREES) {
+    pushOutOfCircle(s, tree.x, tree.y, MEADOW_TREE_TRUNK_RADIUS + r, 0.12);
+  }
 
   // Built Biocúpolas are solid glass habitats (push slimes cleanly outside the rim)
   for (const dome of state.domes) {
@@ -1292,8 +1399,9 @@ function pushOutOfCircle(
 
   const vn = s.velocityX * nx + s.velocityY * ny;
   if (vn < 0) {
-    s.velocityX -= (1 + restitution) * vn * nx;
-    s.velocityY -= (1 + restitution) * vn * ny;
+    const impactRestitution = Math.sqrt(getSlimeRestitution(s) * restitution);
+    s.velocityX -= (1 + impactRestitution) * vn * nx;
+    s.velocityY -= (1 + impactRestitution) * vn * ny;
     const tangentialVelocity = -s.velocityX * ny + s.velocityY * nx;
     const surfaceFriction = getSlimeContactFriction(s, s);
     s.velocityX += tangentialVelocity * ny * surfaceFriction;
@@ -1328,7 +1436,10 @@ function resolvePairCollision(
     b.reactionTime = 1.4;
     a.socialCooldown = 3.0;
     b.socialCooldown = 3.0;
-    logLaw(state, "fire-ice-steam", "¡Choque térmico! Fuego + Hielo producen una nube de vapor.");
+    logLaw(state, "fire-ice-steam", "¡Choque térmico! Fuego + Hielo producen una nube de vapor.", {
+      category: "ecology",
+      location: { x: mx, y: my },
+    });
   }
 
   // Solid positional separation & real momentum conservation (mass scales with size!)
@@ -1346,7 +1457,7 @@ function resolvePairCollision(
   const rvy = b.velocityY - a.velocityY;
   const vn = rvx * nx + rvy * ny;
   if (vn < 0) {
-    const e = (SLIME_RESTITUTION[a.consistency] + SLIME_RESTITUTION[b.consistency]) / 2;
+    const e = (getSlimeRestitution(a) + getSlimeRestitution(b)) / 2;
     const j = -(1 + e) * vn / (invA + invB);
     a.velocityX -= j * invA * nx;
     a.velocityY -= j * invA * ny;
@@ -1398,7 +1509,18 @@ function tameSlime(state: GameState, wild: SlimeState): void {
   state.tamedCount += 1;
   revealFog(state, wild.x, wild.y, wild.element === "glow" ? 12 : 8.5);
   spawnBurst(state, wild.x, wild.y, "tame", ELEMENT_COLORS[wild.element]);
-  logLaw(state, `tame-${wild.element}`, `¡Un slime salvaje de ${wild.label} se ha unido a tu colonia!`);
+  logLaw(
+    state,
+    `tame-${wild.element}`,
+    `¡Un slime salvaje de ${wild.label} se ha unido a tu colonia!`,
+    {
+      category: "recruitment",
+      location: wild,
+      specimenId: wild.id,
+      speciesId: wild.speciesId,
+      repeatInJournal: true,
+    },
+  );
 }
 
 function addPatch(state: GameState, type: PatchType, x: number, y: number, radius: number, duration: number): void {
@@ -1422,6 +1544,7 @@ function spawnBurst(
   y: number,
   kind: GameState["bursts"][number]["kind"],
   color: number,
+  intensity = 1,
 ): void {
   state.sequence += 1;
   const duration = kind === "order"
@@ -1435,6 +1558,7 @@ function spawnBurst(
     y,
     kind,
     color,
+    intensity,
     timeRemaining: duration,
     duration,
   });
@@ -1512,30 +1636,45 @@ function revealFog(state: GameState, x: number, y: number, radius: number): void
 }
 
 function recordVisibleDiscoveries(state: GameState): void {
-  const record = (key: string, text: string): void => {
+  const record = (
+    key: string,
+    text: string,
+    category: JournalCategory,
+    location: WorldPoint,
+    specimenId?: string,
+    speciesId?: string,
+  ): void => {
     if (state.discoveredLocations.includes(key)) return;
     state.discoveredLocations.push(key);
-    state.sequence += 1;
-    state.journal.push({ id: `j-${state.sequence}`, text, seconds: state.elapsedSeconds });
-    if (state.journal.length > 24) state.journal.shift();
+    appendJournalEntry(state, text, { category, location, specimenId, speciesId });
     notify(state, text);
   };
 
   for (const vein of state.mineralVeins) {
     if (isExploredAt(state, vein)) {
-      record(`vein-${vein.id}`, `Veta descubierta: ${vein.name}. El depósito es finito.`);
+      record(`vein-${vein.id}`, `Veta descubierta: ${vein.name}. El depósito es finito.`, "location", vein);
     }
   }
   for (const food of state.foodNodes) {
     if (!isExploredAt(state, food)) continue;
     const biome = nearestBiome(food);
     const foodName = food.kind === "nectar" ? "néctar" : "hongos proteicos";
-    record(`food-${biome.id}-${food.kind}`, `${biome.name}: fuente de ${foodName} ${food.regrows ? "renovable" : "limitada"} detectada.`);
+    record(
+      `food-${biome.id}-${food.kind}`,
+      `${biome.name}: fuente de ${foodName} ${food.regrows ? "renovable" : "limitada"} detectada.`,
+      "location",
+      food,
+    );
   }
   for (const dome of state.domes) {
     if (!dome.built && isExploredAt(state, dome)) {
       const biome = BIOME_ZONES.find((candidate) => candidate.id === dome.biomeId);
-      record(`site-${dome.id}`, `Plaza descubierta: ${dome.name}. ${biome ? describeBiomeThreat(biome) : ""}`);
+      record(
+        `site-${dome.id}`,
+        `Plaza descubierta: ${dome.name}. ${biome ? describeBiomeThreat(biome) : ""}`,
+        "location",
+        dome,
+      );
     }
   }
   for (const slime of state.slimes) {
@@ -1544,12 +1683,23 @@ function recordVisibleDiscoveries(state: GameState): void {
     record(
       `wild-${biome.id}-${slime.element}`,
       `Vida salvaje detectada en ${biome.name}: afinidad ${ELEMENT_LABELS[slime.element]}.`,
+      "location",
+      slime,
+      slime.id,
+      slime.speciesId,
     );
   }
   for (const slime of state.slimes) {
     if (!isExploredAt(state, slime)) continue;
     if (registerSpeciesSpecimen(state, slime)) {
-      record(`species-${slime.speciesId}`, `Registro biológico: ${ELEMENT_LABELS[slime.element]} ${slime.consistency}.`);
+      record(
+        `species-${slime.speciesId}`,
+        `Registro biológico: especie ${ELEMENT_LABELS[slime.element]} de tipo ${CONSISTENCY_LABELS[slime.consistency]}.`,
+        "species",
+        slime,
+        slime.id,
+        slime.speciesId,
+      );
     }
   }
 }
@@ -1674,15 +1824,36 @@ function makeSlime(
   };
 }
 
-function logLaw(state: GameState, key: string, text: string): void {
-  if (state.discoveredLaws.includes(key)) {
-    notify(state, text);
-    return;
-  }
-  state.discoveredLaws.push(key);
+function appendJournalEntry(
+  state: GameState,
+  text: string,
+  metadata: Omit<Partial<JournalEntry>, "id" | "text" | "seconds"> = {},
+): void {
   state.sequence += 1;
-  state.journal.push({ id: `j-${state.sequence}`, text, seconds: state.elapsedSeconds });
-  if (state.journal.length > 24) state.journal.shift();
+  const entry: JournalEntry = {
+    id: `j-${state.sequence}`,
+    text,
+    seconds: state.elapsedSeconds,
+    category: metadata.category ?? "ecology",
+  };
+  if (metadata.location) entry.location = { ...metadata.location };
+  if (metadata.specimenId) entry.specimenId = metadata.specimenId;
+  if (metadata.speciesId) entry.speciesId = metadata.speciesId;
+  state.journal.push(entry);
+}
+
+function logLaw(
+  state: GameState,
+  key: string,
+  text: string,
+  metadata: Omit<Partial<JournalEntry>, "id" | "text" | "seconds"> & { repeatInJournal?: boolean } = {},
+): void {
+  const known = state.discoveredLaws.includes(key);
+  if (!known) state.discoveredLaws.push(key);
+  if (!known || metadata.repeatInJournal) {
+    const { repeatInJournal: _repeatInJournal, ...journalMetadata } = metadata;
+    appendJournalEntry(state, text, journalMetadata);
+  }
   notify(state, text);
 }
 

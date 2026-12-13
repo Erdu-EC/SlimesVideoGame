@@ -123,8 +123,9 @@ export interface EnvironmentPatch extends WorldPoint {
 
 export interface ReactionBurst extends WorldPoint {
   id: string;
-  kind: "steam" | "fusion" | "tame" | "divide" | "spark" | "order";
+  kind: "steam" | "splash" | "fusion" | "tame" | "divide" | "spark" | "order";
   color: number;
+  intensity: number;
   timeRemaining: number;
   duration: number;
 }
@@ -197,10 +198,16 @@ export interface GameInput {
   retreatAll: boolean;
 }
 
+export type JournalCategory = "location" | "species" | "recruitment" | "research" | "ecology" | "logistics";
+
 export interface JournalEntry {
   id: string;
   text: string;
   seconds: number;
+  category?: JournalCategory;
+  location?: WorldPoint;
+  specimenId?: string;
+  speciesId?: string;
 }
 
 export interface BarrierState extends WorldPoint {

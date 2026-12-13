@@ -224,7 +224,10 @@ export class WorldRenderer {
         this.slimes.set(s.id, actor);
         this.scene.add(actor.root);
       }
-      actor.update(s, this.elapsed);
+      const frozenUnderfoot = state.patches.some((patch) =>
+        patch.type === "frost" && Math.hypot(patch.x - s.x, patch.y - s.y) < patch.radius,
+      );
+      actor.update(s, this.elapsed, frozenUnderfoot);
     }
   }
 

@@ -1,12 +1,6 @@
-import { ELEMENT_LABELS } from "../game/gameConfig";
+import { CONSISTENCY_LABELS, ELEMENT_LABELS } from "../game/gameConfig";
 import { getGenomeTraits } from "../game/genetics";
 import type { SlimeSpeciesRecord } from "../game/model";
-
-const CONSISTENCY_LABELS: Readonly<Record<SlimeSpeciesRecord["consistency"], string>> = {
-  shield: "acorazado",
-  slippery: "ágil",
-  gelatin: "gelatinoso",
-};
 
 function normalizeSearchText(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");

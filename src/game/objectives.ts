@@ -114,7 +114,7 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
     return {
       stage: "recruit",
       title: `Recluta ${ELEMENT_LABELS[wildSlime.element]} para ${nextStatus.name}`,
-      guidance: `Este espécimen ya está registrado. Pulsa 2, deja néctar cerca y haz clic derecho para asignar un reclutador; la confianza parcial persiste si se agota el cebo.`,
+      guidance: `Este espécimen ya está registrado. Haz clic derecho para asignar un reclutador; después pulsa 2 y ofrece néctar al objetivo. La confianza parcial persiste si se agota el cebo.`,
       current: wildSlime.tameProgress,
       target: 1,
       progressLabel: "confianza",
