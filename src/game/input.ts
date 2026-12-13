@@ -13,7 +13,6 @@ export class InputController {
 
   constructor() {
     window.addEventListener("keydown", this.handleKeyDown);
-    window.addEventListener("blur", this.consumeTransientEvents);
   }
 
   read(): GameInput {
@@ -52,6 +51,16 @@ export class InputController {
     this.leftActionAt = { ...point };
   }
 
+  queueFeedAt(point: WorldPoint): void {
+    this.modeSelected = "feed";
+    this.leftActionAt = { ...point };
+  }
+
+  queueBuildAt(point: WorldPoint): void {
+    this.modeSelected = "build-dome";
+    this.leftActionAt = { ...point };
+  }
+
   queueBreed(): void {
     this.breedSelected = true;
   }
@@ -78,7 +87,6 @@ export class InputController {
 
   dispose(): void {
     window.removeEventListener("keydown", this.handleKeyDown);
-    window.removeEventListener("blur", this.consumeTransientEvents);
   }
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {

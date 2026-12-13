@@ -111,20 +111,34 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
       .filter((species) => biome.nativeElements.includes(species.element))
       .flatMap((species) => species.specimenIds),
   );
-  const wildSlime = state.slimes
+  const explicitWildTarget = state.slimes.find((slime) =>
+    slime.id === state.recruitmentTargetId &&
+    slime.faction === "wild" &&
+    biome.nativeElements.includes(slime.element),
+  );
+  const wildSlime = explicitWildTarget ?? state.slimes
     .filter((slime) =>
       slime.faction === "wild" &&
       biome.nativeElements.includes(slime.element) &&
-      (isExplored(state, slime) || observedSpecimenIds.has(slime.id)),
+      (isExplored(state, slime) || observedSpecimenIds.has(slime.id) || slime.id === state.recruitmentTargetId),
     )
-    .sort((a, b) => distance(a, dome) - distance(b, dome))[0];
+    .sort((a, b) => {
+      const aIsActive = a.baitCalmRemaining > 0 || state.slimes.some((slime) =>
+        slime.faction === "colony" && slime.order === "seek-slime" && slime.orderTargetId === a.id,
+      );
+      const bIsActive = b.baitCalmRemaining > 0 || state.slimes.some((slime) =>
+        slime.faction === "colony" && slime.order === "seek-slime" && slime.orderTargetId === b.id,
+      );
+      if (aIsActive !== bIsActive) return aIsActive ? -1 : 1;
+      return distance(a, dome) - distance(b, dome);
+    })[0];
   const hazard = describeHazard(biome);
 
   if (!nativeColony && wildSlime) {
     return {
       stage: "recruit",
       title: `Recluta ${ELEMENT_LABELS[wildSlime.element]} para ${nextStatus.name}`,
-      guidance: `Acércate primero a ${wildSlime.label} con clic derecho sobre el suelo. Ya a pocos pasos, pulsa 2 junto a él y haz clic derecho sobre su sprite; el néctar calma ${RECRUITMENT_BAIT_CALM_SECONDS} s. Retira con 5 si baja su energía.`,
+      guidance: `Haz clic derecho sobre ${wildSlime.label} para aproximarte sin entrar en su alcance. Cuando el scout esté a pocos pasos, pulsa 2 y vuelve a hacer clic derecho sobre su sprite; el néctar calma ${RECRUITMENT_BAIT_CALM_SECONDS} s. Retira con 5 si baja su energía.`,
       current: wildSlime.tameProgress,
       target: 1,
       progressLabel: "confianza",
@@ -180,10 +194,20 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
       const teamHint = nativeColony
         ? `Selecciona a ${nativeColony.label} y añade un explorador con Mayús+clic.`
         : "Busca una criatura nativa en el hábitat.";
+      const needsIceBreaker = nextStatus.biomeId === "frost" &&
+        state.barriers.some((barrier) => barrier.kind === "ice-wall" && !barrier.cleared);
+      const passageHint = needsIceBreaker
+        ? state.slimes.some((slime) => slime.faction === "colony" && (slime.element === "fire" || slime.element === "magma"))
+          ? "El Muro de Hielo solo cede a Fuego/Magma; añade uno a la cuadrilla con Mayús+clic."
+          : "Recluta Fuego/Magma primero: solo ellos derriten el Muro de Hielo."
+        : "Una cuadrilla puede erosionar el derrumbe lentamente.";
+      const partyHint = state.slimes.filter((slime) => slime.faction === "colony" && slime.selected).length < 2
+        ? "Pulsa Reunir para enviar a dos colonos antes de cruzar."
+        : "Envía junta a la cuadrilla y vigila su energía.";
       return {
         stage: "explore-biome",
         title: `Explora un hábitat: ${nextStatus.name}`,
-        guidance: `${hazard} ${teamHint} Una cuadrilla puede erosionar el derrumbe lentamente; usa 5 para retirarte antes del agotamiento.`,
+        guidance: `${hazard} ${teamHint} ${partyHint} ${passageHint} Usa 5 para retirarte antes del agotamiento.`,
         current: 0,
         target: 1,
         progressLabel: "plaza descubierta",
@@ -197,7 +221,7 @@ export function getCampaignObjective(state: GameState): CampaignObjective {
         stage: wildSlime ? "recruit" : "explore-biome",
         title: wildSlime ? `Recluta un slime de ${nativeLabels}` : `Busca afinidades: ${nativeLabels}`,
         guidance: wildSlime
-          ? `Acércate primero a ${wildSlime.label}; al llegar, pulsa 2 junto a él y haz clic derecho para iniciar el vínculo. Confianza: ${Math.round(wildSlime.tameProgress * 100)}%.`
+          ? `Haz clic derecho sobre ${wildSlime.label} para acercarte; al tenerlo a pocos pasos, pulsa 2 y haz clic derecho de nuevo. Confianza: ${Math.round(wildSlime.tameProgress * 100)}%.`
           : `Busca criaturas de afinidad ${nativeLabels} en el hábitat. ${hazard}`,
         current: wildSlime?.tameProgress ?? 0,
         target: 1,

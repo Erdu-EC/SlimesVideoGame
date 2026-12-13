@@ -215,6 +215,7 @@ export class SlimeActor {
     const separationProgress = isHatching ? THREE.MathUtils.smoothstep(reproductiveProgress, 0, 1) : 1;
     const reactionProgress = THREE.MathUtils.clamp(1 - slime.reactionTime / 0.62, 0, 1);
     const attackPulse = slime.reaction === "attacking" ? Math.sin(reactionProgress * Math.PI) : 0;
+    const eatingPulse = slime.reaction === "eating" ? Math.sin(elapsed * 12 + this.phase) * 0.06 : 0;
     const tameCelebration = slime.reaction === "tamed"
       ? Math.sin(THREE.MathUtils.clamp(1 - slime.reactionTime / 2, 0, 1) * Math.PI)
       : 0;
@@ -296,12 +297,12 @@ export class SlimeActor {
     const impactSpread = slime.impact * (slime.consistency === "shield" ? 0.08 : 0.18);
 
     this.body.scale.set(
-      this.baseScale.x * growthScale * emergenceScale * (1 - stretch * 0.2 + impactSpread - tameCelebration * 0.06 + divisionPulse * 0.16 + fusionPulse * 0.12),
-      this.baseScale.y * growthScale * emergenceScale * (1 - squash + Math.sin(pPhase) * 0.035 + tameCelebration * 0.22 + divisionPulse * 0.2 + fusionPulse * 0.12),
-      this.baseScale.z * growthScale * emergenceScale * (1 + stretch * 0.5 + impactSpread + attackPulse * 0.48 - tameCelebration * 0.04 - divisionPulse * 0.12 + fusionPulse * 0.12),
+      this.baseScale.x * growthScale * emergenceScale * (1 - stretch * 0.2 + impactSpread - tameCelebration * 0.06 + divisionPulse * 0.16 + fusionPulse * 0.12 + eatingPulse * 0.35),
+      this.baseScale.y * growthScale * emergenceScale * (1 - squash + Math.sin(pPhase) * 0.035 + tameCelebration * 0.22 + divisionPulse * 0.2 + fusionPulse * 0.12 + eatingPulse),
+      this.baseScale.z * growthScale * emergenceScale * (1 + stretch * 0.5 + impactSpread + attackPulse * 0.48 - tameCelebration * 0.04 - divisionPulse * 0.12 + fusionPulse * 0.12 - eatingPulse * 0.25),
     );
     const waterBob = floating * (0.045 + Math.sin(elapsed * 2.7 + this.phase) * 0.035);
-    this.body.position.y = (0.45 * growthScale + hop + attackPulse * 0.1 + tameCelebration * 0.38 - hurtPulse * 0.08) * emergenceScale
+    this.body.position.y = (0.45 * growthScale + hop + attackPulse * 0.1 + tameCelebration * 0.38 - hurtPulse * 0.08 + eatingPulse * 0.12) * emergenceScale
       + waterBob;
 
     const corePulse = 0.82 + Math.sin(elapsed * (2.6 + slime.genome.luminescence * 3.2) + this.phase) * 0.18;

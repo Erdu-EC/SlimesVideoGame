@@ -23,6 +23,7 @@ import {
   MAX_PATCHES,
   MAX_SLIMES,
   RIVER_HALF_WIDTH,
+  RECRUITMENT_BAIT_APPROACH_RANGE,
   RECRUITMENT_BAIT_AMOUNT,
   RECRUITMENT_BAIT_CALM_SECONDS,
   RECRUITMENT_BOND_RANGE,
@@ -283,7 +284,7 @@ export function createInitialState(): GameState {
     makeSlime("wild-acid-3", "wild", "acid", "shield", -40, 32, 3.9),
 
     // Friendly nearby scouts along the outward passes to discover early!
-    makeSlime("wild-near-1", "wild", "fire", "gelatin", -13.5, -11, 1.1),
+    makeSlime("wild-near-1", "wild", "fire", "gelatin", -11, -7.2, 1.1),
     makeSlime("wild-near-2", "wild", "glow", "slippery", 19, 9, 2.6),
   ];
 
@@ -334,6 +335,7 @@ export function createInitialState(): GameState {
     droppedFood: [],
     explored: new Uint8Array(FOG_COLS * FOG_ROWS),
     exploredCount: 0,
+    recruitmentTargetId: null,
     commandMode: "command",
     minerals: 8,
     nutrients: 18,
@@ -481,18 +483,20 @@ function issueContextualOrder(state: GameState, pt: WorldPoint): void {
   }
 
   // Resolve equally close world targets without letting a nearby slime steal a resource click.
-  const clickedWild = findClosestSlime(state, pt, "wild", 4.0);
-  const baitedWild = state.droppedFood
-    .filter((food) => food.targetSlimeId && food.amount > 0 && dist(food.x, food.y, pt.x, pt.y) <= RECRUITMENT_BOND_RANGE)
-    .map((food) => state.slimes.find((slime) =>
-      slime.id === food.targetSlimeId && slime.faction === "wild" && slime.baitCalmRemaining > 0,
-    ))
-    .filter((slime): slime is SlimeState => slime !== undefined)
+  const clickedWild = findClosestSlime(state, pt, "wild", 1.25);
+  const baitedWild = state.slimes
+    .filter((slime) =>
+      slime.faction === "wild" &&
+      slime.baitCalmRemaining > 0 &&
+      dist(slime.x, slime.y, pt.x, pt.y) <= RECRUITMENT_BOND_RANGE,
+    )
     .sort((a, b) => dist(a.x, a.y, pt.x, pt.y) - dist(b.x, b.y, pt.x, pt.y))[0] ?? null;
   const wild = baitedWild && (!clickedWild || baitedWild.id === clickedWild.id ||
     dist(baitedWild.x, baitedWild.y, pt.x, pt.y) < dist(clickedWild.x, clickedWild.y, pt.x, pt.y))
     ? baitedWild
     : clickedWild;
+  const prioritizeBaitedWild = !!baitedWild && wild?.id === baitedWild.id &&
+    dist(baitedWild.x, baitedWild.y, pt.x, pt.y) <= RECRUITMENT_BOND_RANGE;
   const clickedDome = [...state.domes]
     .sort((a, b) => dist(a.x, a.y, pt.x, pt.y) - dist(b.x, b.y, pt.x, pt.y))[0];
   const domeDistance = clickedDome ? dist(clickedDome.x, clickedDome.y, pt.x, pt.y) : Number.POSITIVE_INFINITY;
@@ -504,21 +508,58 @@ function issueContextualOrder(state: GameState, pt: WorldPoint): void {
     .filter((vein) => !vein.depleted && isExploredAt(state, vein))
     .reduce((nearest, vein) => Math.min(nearest, dist(vein.x, vein.y, pt.x, pt.y)), Number.POSITIVE_INFINITY);
   const resourceDistance = Math.min(foodDistance, veinDistance);
-  const prioritizeResource = resourceDistance <= 2.5 && resourceDistance <= wildDistance && resourceDistance <= domeDistance;
-  const prioritizeDome = !!clickedDome && domeDistance <= clickedDome.radius + 3.2 &&
+  const prioritizeResource = !prioritizeBaitedWild && resourceDistance <= 2.5 && resourceDistance <= wildDistance && resourceDistance <= domeDistance;
+  const prioritizeDome = !prioritizeBaitedWild && !!clickedDome && domeDistance <= clickedDome.radius + 3.2 &&
     domeDistance <= wildDistance && domeDistance <= resourceDistance;
 
   if (wild && !prioritizeDome && !prioritizeResource) {
-    for (const s of selected) {
-      s.order = "seek-slime";
-      s.orderTargetId = wild.id;
-      s.targetX = wild.x;
-      s.targetY = wild.y;
-      s.reaction = "curious";
-      s.reactionTime = 1.4;
+    state.recruitmentTargetId = wild.id;
+    const baited = wild.baitCalmRemaining > 0 || state.droppedFood.some((food) =>
+      food.targetSlimeId === wild.id && food.amount > 0,
+    );
+    const readyRecruiter = baited
+      ? selected
+        .filter((slime) => dist(slime.x, slime.y, wild.x, wild.y) <= RECRUITMENT_BAIT_APPROACH_RANGE)
+        .sort((a, b) => b.energy - a.energy || dist(a.x, a.y, wild.x, wild.y) - dist(b.x, b.y, wild.x, wild.y))[0]
+      : null;
+    if (!baited || !readyRecruiter) {
+      const standoffDistance = getWildStandoffDistance(wild.element);
+      for (let i = 0; i < selected.length; i += 1) {
+        const slime = selected[i];
+        const dx = slime.x - wild.x;
+        const dy = slime.y - wild.y;
+        const distance = Math.hypot(dx, dy);
+        const angle = distance > 0.01 ? Math.atan2(dy, dx) : (i / selected.length) * Math.PI * 2;
+        const targetX = distance > standoffDistance
+          ? clamp(wild.x + Math.cos(angle) * standoffDistance, -WORLD_X_LIMIT, WORLD_X_LIMIT)
+          : slime.x;
+        const targetY = distance > standoffDistance
+          ? clamp(wild.y + Math.sin(angle) * standoffDistance, -WORLD_Y_LIMIT, WORLD_Y_LIMIT)
+          : slime.y;
+        slime.order = "move";
+        slime.orderTargetId = null;
+        slime.targetX = targetX;
+        slime.targetY = targetY;
+        slime.moveTargetX = targetX;
+        slime.moveTargetY = targetY;
+        slime.reaction = "curious";
+        slime.reactionTime = 0.8;
+      }
+      spawnBurst(state, wild.x, wild.y, "order", ELEMENT_COLORS[wild.element]);
+      notify(state, baited
+        ? `El reclutador aún está lejos de ${wild.label}; acércate antes de vincular.`
+        : `Aproximación segura a ${wild.label}; cuando el scout esté cerca, pulsa 2 y vuelve a hacer clic en el slime.`);
+      return;
     }
+
+    readyRecruiter.order = "seek-slime";
+    readyRecruiter.orderTargetId = wild.id;
+    readyRecruiter.targetX = wild.x;
+    readyRecruiter.targetY = wild.y;
+    readyRecruiter.reaction = "curious";
+    readyRecruiter.reactionTime = 1.4;
     spawnBurst(state, wild.x, wild.y, "order", ELEMENT_COLORS[wild.element]);
-    notify(state, `Reclutador asignado a ${wild.label}. Coloca néctar cerca antes de acercarte o usa su contraelemento.`);
+    notify(state, `Reclutador asignado a ${wild.label}; el resto de la cuadrilla permanece a salvo.`);
     return;
   }
 
@@ -607,7 +648,7 @@ function dropFood(state: GameState, pt: WorldPoint): void {
     slime.faction === "colony" && slime.selected && slime.order === "seek-slime",
   )?.orderTargetId;
   const activeWild = state.slimes.find((slime) => slime.id === activeWildId && slime.faction === "wild");
-  const nearbyWild = activeWild ?? findClosestSlime(state, pt, "wild", 12);
+  const nearbyWild = activeWild ?? findClosestSlime(state, pt, "wild", RECRUITMENT_BAIT_APPROACH_RANGE);
   const dropPoint = nearbyWild ? { x: nearbyWild.x, y: nearbyWild.y } : pt;
   state.nutrients -= FEED_COST_NUTRIENTS;
   state.sequence += 1;
@@ -620,6 +661,7 @@ function dropFood(state: GameState, pt: WorldPoint): void {
     targetSlimeId: nearbyWild?.id,
   });
   if (nearbyWild) {
+    state.recruitmentTargetId = nearbyWild.id;
     nearbyWild.baitCalmRemaining = Math.max(nearbyWild.baitCalmRemaining, RECRUITMENT_BAIT_CALM_SECONDS);
     nearbyWild.reactionTime = Math.max(nearbyWild.reactionTime, 6);
     nearbyWild.reaction = "eating";
@@ -654,6 +696,12 @@ function tryBuildDomeAt(state: GameState, pt: WorldPoint): void {
   state.minerals -= site.costMinerals;
   site.built = true;
   site.buildProgress = 1;
+  for (const slime of state.slimes.filter((candidate) => candidate.order === "return-home")) {
+    const refuge = state.domes
+      .filter((dome) => dome.built)
+      .sort((a, b) => dist(slime.x, slime.y, a.x, a.y) - dist(slime.x, slime.y, b.x, b.y))[0];
+    if (refuge) slime.orderTargetId = refuge.id;
+  }
   revealFog(state, site.x, site.y, 13 * WORLD_CONTENT_SCALE);
   spawnBurst(state, site.x, site.y, "fusion", 0x7effcf);
   logLaw(
@@ -1346,7 +1394,8 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
       if ((s.reaction !== "hurt" && s.reaction !== "chilled") || s.reactionTime <= 0) {
         const d = dist(s.x, s.y, target.x, target.y);
         const fedNearby = state.droppedFood.some((f) =>
-          f.amount > 0 && (!f.targetSlimeId || f.targetSlimeId === target.id) && dist(f.x, f.y, target.x, target.y) < 12,
+          f.amount > 0 && (!f.targetSlimeId || f.targetSlimeId === target.id) &&
+          dist(f.x, f.y, target.x, target.y) < RECRUITMENT_BAIT_APPROACH_RANGE,
         );
         const calmedByBait = target.baitCalmRemaining > 0;
         const calmedByElement = (target.element === "fire" && s.element === "ice")
@@ -1399,7 +1448,7 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
           target.reaction = "playful";
           target.reactionTime = 0.6;
           if (previousTameProgress <= 0 && target.tameProgress > 0) {
-            notify(state, `¡${target.label} empieza a confiar! Vigila su progreso y mantén el cebo cerca.`);
+            notify(state, `¡${target.label} empieza a confiar! Si se aleja antes de unirse, acércate y deja otra ración.`);
           } else if (Math.floor(previousTameProgress * 4) < Math.floor(target.tameProgress * 4)) {
             notify(state, `Confianza de ${target.label}: ${Math.round(target.tameProgress * 100)}%.`);
           }
@@ -1433,6 +1482,7 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
     s.homeX = s.targetX;
     s.homeY = s.targetY;
     s.order = "idle";
+    s.decisionTimer = Math.max(s.decisionTimer, 30);
   }
 
   // Autonomous life when idle!
@@ -1454,7 +1504,7 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
     }
 
     const angle = deterministic(s.id, s.decisionCount) * Math.PI * 2;
-    const radius = s.faction === "wild" ? 3.8 : 3.2;
+    const radius = s.faction === "wild" ? 7.2 : 4.2;
     s.order = "wander";
     s.targetX = clamp(s.homeX + Math.cos(angle) * radius, -WORLD_X_LIMIT, WORLD_X_LIMIT);
     s.targetY = clamp(s.homeY + Math.sin(angle) * radius, -WORLD_Y_LIMIT, WORLD_Y_LIMIT);
@@ -1481,7 +1531,7 @@ function moveSlime(state: GameState, s: SlimeState, delta: number): void {
     const peristalsis = 0.8 + 0.36 * Math.max(0, Math.sin(s.pulsePhase));
     const speedBase = (s.order === "move" || s.order === "return-home" || s.order === "seek-slime" || s.order === "harvest-food" || s.order === "mine-vein")
       ? 3.4
-      : 1.35;
+      : 1.8;
     const energyFactor = s.order === "return-home"
       ? 0.82 + 0.18 * s.energy
       : 0.45 + 0.55 * s.energy;
@@ -1698,6 +1748,7 @@ function resolvePairCollision(
 
 function tameSlime(state: GameState, wild: SlimeState): void {
   if (wild.faction === "colony") return;
+  if (state.recruitmentTargetId === wild.id) state.recruitmentTargetId = null;
   wild.faction = "colony";
   wild.tameProgress = 1;
   wild.reaction = "tamed";
@@ -1993,6 +2044,13 @@ function findClosestSlime(state: GameState, pt: WorldPoint, faction: SlimeFactio
     }
   }
   return best;
+}
+
+export function getWildStandoffDistance(element: SlimeElement): number {
+  if (element === "fire" || element === "magma") return 10.5;
+  if (element === "acid" || element === "glow" || element === "flash") return 9;
+  if (element === "ice") return 7.5;
+  return RECRUITMENT_BOND_RANGE + 1.5;
 }
 
 function makeSlime(

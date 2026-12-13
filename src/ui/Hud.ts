@@ -2,6 +2,8 @@ import {
   BREED_COST_NUTRIENTS,
   BIOME_ZONES,
   CONSISTENCY_LABELS,
+  DOME_BUILD_CREW_RADIUS,
+  DOME_BUILD_CREW_SIZE,
   DOME_BUILD_COST_MINERALS,
   DOME_SAFE_RADIUS,
   ELEMENT_COLORS,
@@ -9,6 +11,7 @@ import {
   FEED_COST_NUTRIENTS,
   FOG_COLS,
   FOG_ROWS,
+  RECRUITMENT_BAIT_APPROACH_RANGE,
   SLIME_CARGO_MINERALS,
   SLIME_CRITICAL_ENERGY,
   WORLD_X_LIMIT,
@@ -142,6 +145,7 @@ export class Hud {
   private readonly missionGuidance: HTMLElement;
   private readonly missionProgressFill: HTMLElement;
   private readonly missionProgressText: HTMLElement;
+  private readonly missionOrderButton: HTMLButtonElement;
   private readonly missionFocusButton: HTMLButtonElement;
   private readonly goalItems = new Map<string, HTMLButtonElement>();
   private readonly fieldPanel: HTMLElement;
@@ -170,6 +174,7 @@ export class Hud {
   private lastRosterSignature = "";
   private lastState: GameState | null = null;
   private activeObjective: ReturnType<typeof getCampaignObjective> | null = null;
+  private missionOrderAction: "Acercar" | "Cebo" | "Vincular" | "Enviar" | "Reunir" | "Construir" | "Sin Nutr." = "Enviar";
   private activeFieldSection: FieldSection | null = null;
   private activeJournalFilter: JournalFilter = "all";
   private activeJournalSpecimenId: string | null = null;
@@ -181,6 +186,10 @@ export class Hud {
     private readonly onRetreat: () => void,
     private readonly onFuse: () => void,
     private readonly onMinimapJump: (pt: WorldPoint) => void,
+    private readonly onApproachTarget: (pt: WorldPoint) => void,
+    private readonly onFeedTarget: (pt: WorldPoint) => void,
+    private readonly onGatherCrew: (pt: WorldPoint) => void,
+    private readonly onBuildTarget: (pt: WorldPoint) => void,
     private readonly onSelectSlimes: (ids: string[], mode: "replace" | "add" | "toggle") => void,
   ) {
     this.root = el("aside", "bv-hud");
@@ -233,13 +242,23 @@ export class Hud {
     this.missionProgressFill = el("span", "bv-mission-progress-fill");
     this.missionProgress.append(this.missionProgressFill);
     this.missionProgressText = el("span", "bv-mission-progress-text");
+    this.missionOrderButton = el("button", "bv-mission-order", "Enviar");
+    this.missionOrderButton.type = "button";
+    this.missionOrderButton.addEventListener("click", () => {
+      const target = this.activeObjective?.targetPoint;
+      if (!target) return;
+      if (this.missionOrderAction === "Cebo") this.onFeedTarget(target);
+      else if (this.missionOrderAction === "Reunir") this.onGatherCrew(target);
+      else if (this.missionOrderAction === "Construir") this.onBuildTarget(target);
+      else this.onApproachTarget(target);
+    });
     this.missionFocusButton = el("button", "bv-mission-focus", "Localizar objetivo");
     this.missionFocusButton.type = "button";
     this.missionFocusButton.addEventListener("click", () => {
       if (this.activeObjective?.targetPoint) this.onMinimapJump(this.activeObjective.targetPoint);
     });
     const missionFooter = el("div", "bv-mission-footer");
-    missionFooter.append(this.missionProgress, this.missionProgressText, this.missionFocusButton);
+    missionFooter.append(this.missionProgress, this.missionProgressText, this.missionOrderButton, this.missionFocusButton);
     this.mission.append(missionHeading, this.missionTitle, this.missionGuidance, missionFooter);
 
     this.goalsList = el("div", "bv-goals");
@@ -494,6 +513,48 @@ export class Hud {
     this.missionProgressText.textContent = progressText;
     this.missionProgress.setAttribute("aria-valuenow", String(Math.round(progressPercent)));
     this.missionProgress.setAttribute("aria-valuetext", progressText);
+    const recruitmentTarget = objective.stage === "recruit" && objective.targetPoint
+      ? state.slimes.filter((slime) => slime.faction === "wild")
+        .sort((a, b) =>
+          Math.hypot(a.x - objective.targetPoint!.x, a.y - objective.targetPoint!.y) -
+          Math.hypot(b.x - objective.targetPoint!.x, b.y - objective.targetPoint!.y),
+        )[0]
+      : null;
+    const recruitmentCrew = state.slimes.filter((slime) => slime.faction === "colony" && slime.selected);
+    const hasApproachedRecruit = recruitmentTarget && recruitmentCrew.some((slime) =>
+      Math.hypot(slime.x - recruitmentTarget.x, slime.y - recruitmentTarget.y) <= RECRUITMENT_BAIT_APPROACH_RANGE,
+    );
+    const crewAtTarget = objective.targetPoint
+      ? state.slimes.filter((slime) => slime.faction === "colony" &&
+        Math.hypot(slime.x - objective.targetPoint!.x, slime.y - objective.targetPoint!.y) <= DOME_BUILD_CREW_RADIUS).length
+      : 0;
+    const needsAssembly = objective.stage === "explore-biome" || objective.stage === "stage-team"
+      ? crewAtTarget < DOME_BUILD_CREW_SIZE
+      : objective.stage === "build" && objective.current < objective.target;
+    const orderAction: Hud["missionOrderAction"] = objective.stage === "build" && objective.current >= objective.target
+      ? "Construir"
+      : needsAssembly
+        ? "Reunir"
+      : objective.stage === "recruit"
+        ? recruitmentTarget?.baitCalmRemaining
+          ? hasApproachedRecruit ? "Vincular" : "Acercar"
+          : hasApproachedRecruit
+            ? state.nutrients >= FEED_COST_NUTRIENTS ? "Cebo" : "Sin Nutr."
+            : "Acercar"
+        : "Enviar";
+    this.missionOrderAction = orderAction;
+    this.missionOrderButton.dataset.action = orderAction;
+    const orderLabel = objective.targetPoint
+      ? orderAction === "Cebo"
+        ? `Dejar ${FEED_COST_NUTRIENTS} nutrientes junto a ${objective.targetLabel}`
+        : orderAction === "Reunir"
+          ? `Reunir la cuadrilla en ${objective.targetLabel}`
+        : `${orderAction} ${objective.targetLabel}`
+      : "Sin destino para ordenar";
+    this.missionOrderButton.disabled = !objective.targetPoint || orderAction === "Sin Nutr.";
+    this.missionOrderButton.textContent = orderAction;
+    this.missionOrderButton.setAttribute("aria-label", orderLabel);
+    this.missionOrderButton.title = orderLabel;
     this.missionFocusButton.disabled = !objective.targetPoint;
     const focusLabel = objective.targetPoint
       ? "⌖ Localizar"

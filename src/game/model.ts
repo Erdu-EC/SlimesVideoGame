@@ -241,6 +241,7 @@ export interface GameState {
   droppedFood: DroppedFood[];
   explored: Uint8Array;
   exploredCount: number;
+  recruitmentTargetId: string | null;
   commandMode: CommandMode;
   minerals: number;
   nutrients: number;

@@ -252,7 +252,9 @@ export class WorldRenderer {
         this.droppedFoodMeshes.set(f.id, m);
       }
       m.position.set(f.x, 0.25 + Math.sin(this.elapsed * 3.5 + f.x) * 0.05, f.y);
-      m.scale.setScalar(Math.max(0.65, Math.sqrt(f.amount / RECRUITMENT_BAIT_AMOUNT)));
+      const baitPulse = 0.94 + Math.sin(this.elapsed * 6 + f.x) * 0.06;
+      m.scale.setScalar(Math.max(0.65, Math.sqrt(f.amount / RECRUITMENT_BAIT_AMOUNT)) * baitPulse);
+      (m.material as THREE.MeshPhysicalMaterial).emissiveIntensity = 0.34 + baitPulse * 0.12;
     }
   }
 

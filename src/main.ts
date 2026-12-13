@@ -1,4 +1,5 @@
 import "./style.css";
+import { BIOME_ZONES, DOME_BUILD_CREW_SIZE, SLIME_CRITICAL_ENERGY } from "./game/gameConfig";
 import { InputController } from "./game/input";
 import { createInitialState, updateSimulation } from "./game/simulation";
 import { WorldRenderer } from "./scene/WorldRenderer";
@@ -28,6 +29,42 @@ const hud = new Hud(
   () => input.queueRetreatAll(),
   () => input.queueFuse(),
   (pt) => world.focusWorld(pt.x, pt.y),
+  (pt) => {
+    world.focusWorld(pt.x, pt.y);
+    input.queueRightClick(pt);
+  },
+  (pt) => input.queueFeedAt(pt),
+  (pt) => {
+    const targetDome = [...state.domes]
+      .sort((a, b) => Math.hypot(a.x - pt.x, a.y - pt.y) - Math.hypot(b.x - pt.x, b.y - pt.y))[0];
+    const targetBiome = BIOME_ZONES.find((biome) => biome.id === targetDome?.biomeId);
+    const needsIceBreaker = targetDome?.biomeId === "frost" && state.barriers.some((barrier) =>
+      barrier.kind === "ice-wall" && !barrier.cleared,
+    );
+    const needsRockBreaker = targetDome?.biomeId === "swamp" && state.barriers.some((barrier) =>
+      barrier.kind === "rock-wall" && !barrier.cleared,
+    );
+    const crew = state.slimes
+      .filter((slime) => slime.faction === "colony")
+      .sort((a, b) => {
+        const score = (slime: typeof a) => {
+          const gateAffinity = needsIceBreaker && (slime.element === "fire" || slime.element === "magma") ||
+            needsRockBreaker && (slime.element === "acid" || slime.element === "magma");
+          const nativeAffinity = targetBiome?.nativeElements.includes(slime.element) ?? false;
+          return (gateAffinity ? 2000 : 0) + (nativeAffinity ? 1000 : 0) +
+            (slime.energy < SLIME_CRITICAL_ENERGY ? -500 : slime.energy * 100) -
+            Math.hypot(slime.x - pt.x, slime.y - pt.y);
+        };
+        return score(b) - score(a);
+      })
+      .slice(0, DOME_BUILD_CREW_SIZE)
+      .map((slime) => slime.id);
+    world.focusWorld(pt.x, pt.y);
+    input.setMode("command");
+    input.queueSelectIds(crew, "replace");
+    input.queueRightClick(pt);
+  },
+  (pt) => input.queueBuildAt(pt),
   (ids, mode) => input.queueSelectIds(ids, mode),
 );
 
@@ -43,7 +80,7 @@ hud.update(state, world.getCameraTarget());
 function frame(time: number): void {
   const dt = prevTime === 0 ? 0 : Math.min((time - prevTime) / 1000, MAX_FRAME);
   prevTime = time;
-  if (document.visibilityState === "visible") {
+  if (document.visibilityState === "visible" && document.hasFocus()) {
     acc += dt;
     while (acc >= FIXED_STEP) {
       updateSimulation(state, input.read(), FIXED_STEP);
@@ -58,7 +95,6 @@ function frame(time: number): void {
     }
   } else {
     acc = 0;
-    input.consumeTransientEvents();
   }
   world.render(state, dt);
   raf = window.requestAnimationFrame(frame);

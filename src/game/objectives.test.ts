@@ -13,9 +13,9 @@ describe("opening campaign objective", () => {
     expect(state.explored[worldToFogIndex(wildFire.x, wildFire.y).index]).toBe(1);
     expect(objective.stage).toBe("recruit");
     expect(objective.targetPoint).toEqual({ x: wildFire.x, y: wildFire.y });
-    expect(objective.guidance).toContain("Acércate primero");
+    expect(objective.guidance).toContain("aproximarte sin entrar en su alcance");
     expect(objective.guidance).toContain("pulsa 2");
-    expect(objective.guidance).toContain("haz clic derecho");
+    expect(objective.guidance).toContain("vuelve a hacer clic derecho");
     expect(objective.guidance).toContain("Retira con 5");
   });
 
@@ -29,6 +29,34 @@ describe("opening campaign objective", () => {
 
     expect(objective.stage).toBe("recruit");
     expect(objective.targetPoint).toEqual({ x: wildFire.x, y: wildFire.y });
+  });
+
+  it("keeps the explicitly approached wild as the objective when another same-element wild is closer", () => {
+    const state = createInitialState();
+    const approached = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    const closer = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    state.recruitmentTargetId = approached.id;
+    state.explored[worldToFogIndex(approached.x, approached.y).index] = 1;
+    state.explored[worldToFogIndex(closer.x, closer.y).index] = 1;
+
+    const objective = getCampaignObjective(state);
+
+    expect(objective.stage).toBe("recruit");
+    expect(objective.targetPoint).toEqual({ x: approached.x, y: approached.y });
+  });
+
+  it("keeps the baited native as the objective when another same-element wild is closer to its outpost", () => {
+    const state = createInitialState();
+    const baited = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    const nearby = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    state.explored[worldToFogIndex(baited.x, baited.y).index] = 1;
+    state.explored[worldToFogIndex(nearby.x, nearby.y).index] = 1;
+    baited.baitCalmRemaining = 6;
+
+    const objective = getCampaignObjective(state);
+
+    expect(objective.stage).toBe("recruit");
+    expect(objective.targetPoint).toEqual({ x: baited.x, y: baited.y });
   });
 
   it("prioritizes a safe retreat when the selected expedition is exhausted", () => {
@@ -161,6 +189,21 @@ describe("opening campaign objective", () => {
     fire.faction = "colony";
     fire.x = dome.x + 2;
     fire.y = dome.y;
+
+    expect(getCampaignObjective(state).stage).toBe("build");
+  });
+
+  it("counts a crew standing near the visible edge of a plaza ring", () => {
+    const state = createInitialState();
+    state.minerals = 25;
+    const dome = state.domes.find((candidate) => candidate.biomeId === "ember")!;
+    state.explored[worldToFogIndex(dome.x, dome.y).index] = 1;
+    const fire = state.slimes.find((slime) => slime.id === "wild-fire-1")!;
+    fire.faction = "colony";
+    const crew = state.slimes.filter((slime) => slime.faction === "colony").slice(0, 2);
+    crew[0].x = dome.x + 9.5;
+    crew[1].x = dome.x + 10.5;
+    crew.forEach((slime) => { slime.y = dome.y; });
 
     expect(getCampaignObjective(state).stage).toBe("build");
   });
