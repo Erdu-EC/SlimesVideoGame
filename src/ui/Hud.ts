@@ -528,14 +528,13 @@ export class Hud {
       ? state.slimes.filter((slime) => slime.faction === "colony" &&
         Math.hypot(slime.x - objective.targetPoint!.x, slime.y - objective.targetPoint!.y) <= DOME_BUILD_CREW_RADIUS).length
       : 0;
-    const needsAssembly = objective.stage === "explore-biome" || objective.stage === "stage-team"
-      ? crewAtTarget < DOME_BUILD_CREW_SIZE
-      : objective.stage === "build" && objective.current < objective.target;
-    const orderAction: Hud["missionOrderAction"] = objective.stage === "build" && objective.current >= objective.target
-      ? "Construir"
+    const needsAssembly = (objective.stage === "explore-biome" || objective.stage === "stage-team") &&
+      crewAtTarget < DOME_BUILD_CREW_SIZE;
+    const orderAction: Hud["missionOrderAction"] = objective.stage === "build"
+      ? crewAtTarget >= DOME_BUILD_CREW_SIZE ? "Construir" : "Reunir"
       : needsAssembly
         ? "Reunir"
-      : objective.stage === "recruit"
+        : objective.stage === "recruit"
         ? recruitmentTarget?.baitCalmRemaining
           ? hasApproachedRecruit ? "Vincular" : "Acercar"
           : hasApproachedRecruit

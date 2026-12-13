@@ -51,6 +51,16 @@ pnpm build
 pnpm test
 ```
 
+## Despliegue manual en AWS Amplify
+
+El workflow `Deploy manually to AWS Amplify` publica únicamente cuando se inicia desde **Actions** en GitHub; no se ejecuta al hacer `push`. Configura estas variables en **Settings → Secrets and variables → Actions → Variables**:
+
+- `AMPLIFY_APP_ID`: ID de la app de Amplify Hosting.
+- `AWS_REGION`: región de la app.
+- `AWS_ROLE_ARN`: ARN de un rol IAM que GitHub Actions pueda asumir mediante OIDC.
+
+El rol necesita confiar en el proveedor OIDC `token.actions.githubusercontent.com`, limitado a este repositorio y al workflow iniciado desde `main`. Concede `amplify:CreateDeployment` y `amplify:StartDeployment` sobre `arn:aws:amplify:<region>:<account-id>:apps/<app-id>/branches/*`, y `amplify:GetJob` sobre los jobs de esas ramas (`.../branches/*/jobs/*`). En **Actions**, inicia el workflow desde `main` y especifica una rama ya existente de Amplify; el workflow compila esa rama y despliega el contenido de `dist`.
+
 ## Técnica y arquitectura
 
 El cliente está hecho con TypeScript y Vite. Three.js dibuja el mundo 3D en un canvas WebGL; la simulación de juego se ejecuta en pasos fijos y se mantiene desacoplada del renderizado y del HUD. El estado del juego reside en memoria durante la sesión.

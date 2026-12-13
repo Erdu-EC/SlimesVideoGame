@@ -648,7 +648,12 @@ function dropFood(state: GameState, pt: WorldPoint): void {
     slime.faction === "colony" && slime.selected && slime.order === "seek-slime",
   )?.orderTargetId;
   const activeWild = state.slimes.find((slime) => slime.id === activeWildId && slime.faction === "wild");
-  const nearbyWild = activeWild ?? findClosestSlime(state, pt, "wild", RECRUITMENT_BAIT_APPROACH_RANGE);
+  const missionWild = state.slimes.find((slime) =>
+    slime.id === state.recruitmentTargetId &&
+    slime.faction === "wild" &&
+    dist(slime.x, slime.y, pt.x, pt.y) <= RECRUITMENT_BAIT_APPROACH_RANGE,
+  );
+  const nearbyWild = activeWild ?? missionWild ?? findClosestSlime(state, pt, "wild", RECRUITMENT_BAIT_APPROACH_RANGE);
   const dropPoint = nearbyWild ? { x: nearbyWild.x, y: nearbyWild.y } : pt;
   state.nutrients -= FEED_COST_NUTRIENTS;
   state.sequence += 1;
