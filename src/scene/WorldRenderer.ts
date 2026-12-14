@@ -112,6 +112,10 @@ export class WorldRenderer {
     this.desiredTarget.z = THREE.MathUtils.clamp(y, -WORLD_Y_LIMIT + 5, WORLD_Y_LIMIT - 5);
   }
 
+  setFogOfWarEnabled(enabled: boolean): void {
+    this.world.setFogOfWarEnabled(enabled);
+  }
+
   getCameraTarget(): WorldPoint {
     return { x: this.camTarget.x, y: this.camTarget.z };
   }

@@ -191,6 +191,7 @@ export class Hud {
     private readonly onGatherCrew: (pt: WorldPoint) => void,
     private readonly onBuildTarget: (pt: WorldPoint) => void,
     private readonly onSelectSlimes: (ids: string[], mode: "replace" | "add" | "toggle") => void,
+    private readonly onSetFogOfWarEnabled: (enabled: boolean) => void,
   ) {
     this.root = el("aside", "bv-hud");
 
@@ -317,6 +318,22 @@ export class Hud {
       this.fieldButtons.set(section.id, button);
       this.fieldBadges.set(section.id, badge);
     }
+    const fogToggle = el("button", "bv-field-button bv-fog-toggle");
+    fogToggle.type = "button";
+    fogToggle.setAttribute("aria-pressed", "false");
+    fogToggle.setAttribute("aria-label", "Niebla de guerra");
+    fogToggle.title = "Activa para ocultar el terreno no explorado";
+    fogToggle.append(
+      el("span", "bv-field-icon", "◒"),
+      el("span", "bv-field-label", "Niebla de guerra"),
+    );
+    fogToggle.addEventListener("click", () => {
+      const enabled = fogToggle.getAttribute("aria-pressed") !== "true";
+      fogToggle.setAttribute("aria-pressed", String(enabled));
+      fogToggle.classList.toggle("is-active", enabled);
+      this.onSetFogOfWarEnabled(enabled);
+    });
+    fieldNav.append(fogToggle);
     this.root.append(fieldNav);
 
     const journalSection = el("section", "bv-field-section");

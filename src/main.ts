@@ -66,6 +66,7 @@ const hud = new Hud(
   },
   (pt) => input.queueBuildAt(pt),
   (ids, mode) => input.queueSelectIds(ids, mode),
+  (enabled) => world.setFogOfWarEnabled(enabled),
 );
 
 const FIXED_STEP = 1 / 60;

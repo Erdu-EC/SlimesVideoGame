@@ -15,7 +15,7 @@ import {
 } from "../../game/gameConfig";
 import type { GameState } from "../../game/model";
 
-const FOG_OPACITY = import.meta.env.DEV ? 0.58 : 1;
+const TRANSPARENT_FOG_OPACITY = 0.58;
 
 const PATCH_COLORS = {
   scorch: 0x3b180e,
@@ -30,6 +30,7 @@ export class OpenWorld {
   private readonly fogCanvas: HTMLCanvasElement;
   private readonly fogCtx: CanvasRenderingContext2D;
   private readonly fogTex: THREE.CanvasTexture;
+  private readonly fogMaterial: THREE.MeshBasicMaterial;
   private lastExploredCount = -1;
   private foliageBuilt = false;
 
@@ -95,14 +96,16 @@ export class OpenWorld {
     this.fogCtx = ctx;
     this.fogTex = new THREE.CanvasTexture(this.fogCanvas);
     this.fogTex.colorSpace = THREE.SRGBColorSpace;
+    this.fogMaterial = new THREE.MeshBasicMaterial({
+      map: this.fogTex,
+      transparent: true,
+      opacity: TRANSPARENT_FOG_OPACITY,
+      depthWrite: false,
+      depthTest: false,
+    });
     const fogMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WORLD_X_LIMIT * 2 + 4, WORLD_Y_LIMIT * 2 + 4),
-      new THREE.MeshBasicMaterial({
-        map: this.fogTex,
-        transparent: true,
-        depthWrite: false,
-        depthTest: false,
-      }),
+      this.fogMaterial,
     );
     fogMesh.rotation.x = -Math.PI / 2;
     fogMesh.position.y = 0.12;
@@ -110,6 +113,10 @@ export class OpenWorld {
     this.root.add(fogMesh);
 
     scene.add(this.root);
+  }
+
+  setFogOfWarEnabled(enabled: boolean): void {
+    this.fogMaterial.opacity = enabled ? 1 : TRANSPARENT_FOG_OPACITY;
   }
 
   update(state: GameState, elapsed: number): void {
@@ -249,7 +256,7 @@ export class OpenWorld {
     const w = this.fogCanvas.width;
     const h = this.fogCanvas.height;
     this.fogCtx.clearRect(0, 0, w, h);
-    this.fogCtx.fillStyle = `rgba(7, 13, 17, ${FOG_OPACITY})`;
+    this.fogCtx.fillStyle = "rgba(7, 13, 17, 1)";
     this.fogCtx.fillRect(0, 0, w, h);
 
     // Cut soft glowing holes where explored

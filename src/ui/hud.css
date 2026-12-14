@@ -520,6 +520,10 @@
   background: rgb(108 240 184 / 13%);
 }
 
+.bv-fog-toggle {
+  min-width: 0;
+}
+
 .bv-field-button:focus-visible,
 .bv-field-close:focus-visible {
   outline: 2px solid var(--gold);
@@ -1360,6 +1364,9 @@
     top: auto;
     right: 12px;
     bottom: 100px;
+    max-width: calc(100vw - 24px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .bv-unit-card {
