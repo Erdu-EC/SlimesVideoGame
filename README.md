@@ -1,39 +1,53 @@
 # Biosfera Viscosa
 
+> 🚀 **¡Demo disponible en AWS Amplify!**
+> 
+> **[Haz clic al enlace para jugar](https://w213bb9mlu--slimesvideogame.amplify.app/)**
+
 **Explora un planeta vivo. Recluta slimes. Construye una colonia capaz de prosperar en cada bioma.**
 
-*Biosfera Viscosa* es un juego de estrategia y gestión de expediciones en un mundo abierto isométrico. En lugar de controlar cada criatura a cada instante, das órdenes a tu colonia: prepara un equipo, explora territorios desconocidos, reúne recursos y decide cuándo avanzar o volver a un refugio.
+*Biosfera Viscosa* es un juego de estrategia y gestión de expediciones en un mundo abierto isométrico. En lugar de
+controlar cada criatura a cada instante, das órdenes a tu colonia: prepara un equipo, explora territorios desconocidos,
+reúne recursos y decide cuándo avanzar o volver a un refugio.
 
-La aventura comienza con una pequeña colonia y una biocúpula. Cada expedición puede descubrir nuevas especies, pero el calor, el frío, el ácido y la energía limitada hacen que planificar el regreso sea tan importante como llegar lejos.
-
-> 🚀 **¡Biosfera Viscosa se publica en AWS Amplify!**
+La aventura comienza con una pequeña colonia y una biocúpula. Cada expedición puede descubrir nuevas especies, pero el
+calor, el frío, el ácido y la energía limitada hacen que planificar el regreso sea tan importante como llegar lejos.
 
 ## Una colonia que evoluciona con el mundo
 
-- **Explora cinco biomas conectados**, desde la pradera templada hasta la caldera volcánica, el glaciar, las grutas bioluminiscentes y el pantano ácido. La niebla de guerra oculta lo que todavía no has descubierto.
-- **Organiza expediciones con propósito.** Selecciona slimes según sus elementos y energía, busca alimento y minerales, y lleva la carga de vuelta a un refugio para asegurarla.
-- **Recluta criaturas salvajes.** El cebo de néctar puede calmarlas y atraerlas; asigna un slime de tu colonia para ganarte su confianza. Elegir un equipo con la afinidad adecuada también puede marcar la diferencia.
-- **Amplía tu red de refugios.** Reúne una cuadrilla, encuentra una plaza y reúne minerales para construir una biocúpula. Los puestos seguros te permiten aventurarte más lejos.
-- **Descubre y cruza especies.** Registra criaturas en el Atlas de Campo y combina progenitores para investigar variantes con rasgos heredados y mutaciones.
-- **Observa cómo cada slime interactúa con el entorno.** Sus elementos, consistencias y características influyen en su movimiento, su resistencia y sus efectos en el mundo.
+- **Explora cinco biomas conectados**, desde la pradera templada hasta la caldera volcánica, el glaciar, las grutas
+  bioluminiscentes y el pantano ácido. La niebla de guerra oculta lo que todavía no has descubierto.
+- **Organiza expediciones con propósito.** Selecciona slimes según sus elementos y energía, busca alimento y minerales,
+  y lleva la carga de vuelta a un refugio para asegurarla.
+- **Recluta criaturas salvajes.** El cebo de néctar puede calmarlas y atraerlas; asigna un slime de tu colonia para
+  ganarte su confianza. Elegir un equipo con la afinidad adecuada también puede marcar la diferencia.
+- **Amplía tu red de refugios.** Reúne una cuadrilla, encuentra una plaza y reúne minerales para construir una
+  biocúpula. Los puestos seguros te permiten aventurarte más lejos.
+- **Descubre y cruza especies.** Registra criaturas en el Atlas de Campo y combina progenitores para investigar
+  variantes con rasgos heredados y mutaciones.
+- **Observa cómo cada slime interactúa con el entorno.** Sus elementos, consistencias y características influyen en su
+  movimiento, su resistencia y sus efectos en el mundo.
 
 ### Tu objetivo
 
-Completa el **Atlas de Campo**: registra una especie nativa de cada hábitat, mantén una estación de investigación en cada región y crea un híbrido. Después podrás seguir explorando en modo libre.
+Completa el **Atlas de Campo**: registra una especie nativa de cada hábitat, mantén una estación de investigación en
+cada región y crea un híbrido. Después podrás seguir explorando en modo libre.
 
 ## Controles
 
-| Acción | Control |
-| --- | --- |
-| Seleccionar un slime | Clic izquierdo |
-| Seleccionar varios | Arrastrar con clic izquierdo |
-| Añadir o quitar de la selección | Mayús + clic; Mayús + arrastrar para añadir un grupo |
-| Mover, explorar o interactuar con el objetivo | Clic derecho |
-| Mover la cámara | `WASD`, flechas, arrastre con botón central o el borde de la pantalla |
-| Acercar o alejar | Rueda del ratón |
-| Centrar la cámara | `R` |
+| Acción                                        | Control                                                               |
+|-----------------------------------------------|-----------------------------------------------------------------------|
+| Seleccionar un slime                          | Clic izquierdo                                                        |
+| Seleccionar varios                            | Arrastrar con clic izquierdo                                          |
+| Añadir o quitar de la selección               | Mayús + clic; Mayús + arrastrar para añadir un grupo                  |
+| Mover, explorar o interactuar con el objetivo | Clic derecho                                                          |
+| Mover la cámara                               | `WASD`, flechas, arrastre con botón central o el borde de la pantalla |
+| Acercar o alejar                              | Rueda del ratón                                                       |
+| Centrar la cámara                             | `R`                                                                   |
 
-La barra de órdenes usa las teclas `1–6`: **1** explorar, **2** alimentar, **3** construir una biocúpula, **4** reproducir, **5** retirar la colonia y **6** cruzar genes. Las órdenes de alimentación, construcción y cría consumen recursos; el HUD muestra los costes y requisitos.
+La barra de órdenes usa las teclas `1–6`: **1** explorar, **2** alimentar, **3** construir una biocúpula, **4**
+reproducir, **5** retirar la colonia y **6** cruzar genes. Las órdenes de alimentación, construcción y cría consumen
+recursos; el HUD muestra los costes y requisitos.
 
 ## Ejecutar el prototipo
 
@@ -53,7 +67,9 @@ pnpm test
 
 ## Técnica y arquitectura
 
-El cliente está hecho con TypeScript y Vite. Three.js dibuja el mundo 3D en un canvas WebGL; la simulación de juego se ejecuta en pasos fijos y se mantiene desacoplada del renderizado y del HUD. El estado del juego reside en memoria durante la sesión.
+El cliente está hecho con TypeScript y Vite. Three.js dibuja el mundo 3D en un canvas WebGL; la simulación de juego se
+ejecuta en pasos fijos y se mantiene desacoplada del renderizado y del HUD. El estado del juego reside en memoria
+durante la sesión.
 
 ```mermaid
 flowchart TD
@@ -72,12 +88,13 @@ flowchart TD
     State --> HUD["Hud<br/>controles, mapa y Atlas"]
     HUD --> Input
     Renderer --> Input
-    Vite["Vite + TypeScript"] -. "desarrollo y compilación" .-> Browser
+    Vite["Vite + TypeScript"] -. " desarrollo y compilación " .-> Browser
 ```
 
 ### Piezas principales
 
-- `src/game/`: modelo y configuración del mundo, entrada, simulación, física, genética, objetivos e investigación; incluye pruebas unitarias.
+- `src/game/`: modelo y configuración del mundo, entrada, simulación, física, genética, objetivos e investigación;
+  incluye pruebas unitarias.
 - `src/scene/`: cámara y renderizador Three.js, mundo abierto y actores visuales de los slimes.
 - `src/ui/`: HUD, minimapa, equipo, diario y catálogo de especies.
 - `src/main.ts`: conecta los controles, el estado, la simulación, la escena y la interfaz.
