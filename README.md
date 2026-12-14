@@ -2,7 +2,7 @@
 
 > 🚀 **¡Demo disponible en AWS Amplify!**
 > 
-> **[Haz clic al enlace para jugar](https://fn96hvakqb--slimesvideogame.amplify.app/)**
+> **[Haz clic al enlace para jugar](https://9je1y3cc79--slimesvideogame.amplify.app/)**
 
 **Explora un planeta vivo. Recluta slimes. Construye una colonia capaz de prosperar en cada bioma.**
 
