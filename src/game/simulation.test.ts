@@ -1611,6 +1611,64 @@ describe("Biosfera Viscosa open-world simulation", () => {
     expect(Math.hypot(challenger.x - wild.x, challenger.y - wild.y)).toBeGreaterThan(5);
   });
 
+  it("makes an uncalmed wild slime defend itself as a colony slime approaches", () => {
+    const state = createInitialState();
+    const challenger = state.slimes.find((slime) => slime.faction === "colony")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    state.slimes = [challenger, wild];
+    challenger.x = 0;
+    challenger.y = 30;
+    challenger.order = "move";
+    challenger.moveTargetX = 7;
+    challenger.moveTargetY = 30;
+    challenger.targetX = challenger.moveTargetX;
+    challenger.targetY = challenger.moveTargetY;
+    challenger.decisionTimer = 100;
+    wild.x = 11;
+    wild.y = 30;
+    wild.element = "fire";
+    wild.targetX = wild.x;
+    wild.targetY = wild.y;
+    wild.decisionTimer = 100;
+
+    for (let step = 0; step < 300 && state.projectiles.length === 0; step += 1) {
+      updateSimulation(state, idle, DT);
+    }
+
+    expect(wild.reaction).toBe("attacking");
+    expect(state.projectiles).toHaveLength(1);
+    expect(state.projectiles[0].targetId).toBe(challenger.id);
+  });
+
+  it("keeps a nearby wild slime calm when bait or a counter-element is present", () => {
+    const state = createInitialState();
+    const challenger = state.slimes.find((slime) => slime.faction === "colony")!;
+    const wild = state.slimes.find((slime) => slime.id === "wild-near-1")!;
+    state.slimes = [challenger, wild];
+    challenger.x = 0;
+    challenger.y = 30;
+    challenger.order = "idle";
+    challenger.decisionTimer = 100;
+    wild.x = 7.5;
+    wild.y = 30;
+    wild.element = "fire";
+    wild.targetX = wild.x;
+    wild.targetY = wild.y;
+    wild.decisionTimer = 100;
+    wild.baitCalmRemaining = 10;
+
+    updateSimulation(state, idle, DT);
+
+    expect(state.projectiles).toHaveLength(0);
+
+    wild.baitCalmRemaining = 0;
+    challenger.element = "ice";
+    updateSimulation(state, idle, DT);
+
+    expect(wild.reaction).not.toBe("attacking");
+    expect(state.projectiles).toHaveLength(0);
+  });
+
   it("keeps a neutral wild slime from landing melee hits before making contact", () => {
     const state = createInitialState();
     const challenger = state.slimes.find((s) => s.faction === "colony")!;

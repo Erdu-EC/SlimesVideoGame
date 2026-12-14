@@ -174,6 +174,23 @@ function defendWildSlime(state: GameState, challenger: SlimeState, wild: SlimeSt
   );
 }
 
+function getWildAttackRange(wild: SlimeState, challenger: SlimeState): number {
+  if (wild.element === "fire" || wild.element === "magma") return 9;
+  if (wild.element === "acid" || wild.element === "glow" || wild.element === "flash") return 7.5;
+  if (wild.element === "ice") return 6;
+  return getSlimeRadius(challenger) + getSlimeRadius(wild) + 0.08;
+}
+
+function isWildCalmedBy(state: GameState, wild: SlimeState, challenger: SlimeState): boolean {
+  const fedNearby = state.droppedFood.some((food) =>
+    food.amount > 0 && (!food.targetSlimeId || food.targetSlimeId === wild.id) &&
+    dist(food.x, food.y, wild.x, wild.y) < RECRUITMENT_BAIT_APPROACH_RANGE,
+  );
+  const calmedByElement = (wild.element === "fire" && challenger.element === "ice")
+    || (wild.element === "acid" && challenger.consistency === "shield");
+  return wild.baitCalmRemaining > 0 || fedNearby || calmedByElement;
+}
+
 function launchCombatProjectile(
   state: GameState,
   shooter: SlimeState,
@@ -1301,6 +1318,18 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
     return;
   }
 
+  if (s.faction === "wild" && s.socialCooldown <= 0) {
+    const challenger = state.slimes
+      .filter((slime) =>
+        slime.faction === "colony" &&
+        !isWildCalmedBy(state, s, slime) &&
+        !getReturnRouteWaypoint(state, slime, s) &&
+        dist(slime.x, slime.y, s.x, s.y) < getWildAttackRange(s, slime),
+      )
+      .sort((a, b) => dist(a.x, a.y, s.x, s.y) - dist(b.x, b.y, s.x, s.y))[0];
+    if (challenger) defendWildSlime(state, challenger, s, delta);
+  }
+
   if (s.order === "move") {
     const destination = { x: s.moveTargetX, y: s.moveTargetY };
     const waypoint = getReturnRouteWaypoint(state, s, destination);
@@ -1406,19 +1435,8 @@ function updateSlimeAI(state: GameState, s: SlimeState, delta: number): void {
         const calmedByElement = (target.element === "fire" && s.element === "ice")
           || (target.element === "acid" && s.consistency === "shield");
 
-        const hasRangedAttack = target.element === "fire"
-          || target.element === "magma"
-          || target.element === "acid"
-          || target.element === "ice"
-          || target.element === "glow"
-          || target.element === "flash";
-        const attackRange = target.element === "fire" || target.element === "magma"
-          ? 9
-          : target.element === "acid" || target.element === "glow" || target.element === "flash"
-            ? 7.5
-            : target.element === "ice"
-              ? 6
-              : getSlimeRadius(s) + getSlimeRadius(target) + 0.08;
+        const hasRangedAttack = target.element !== "neutral";
+        const attackRange = getWildAttackRange(target, s);
         const waypoint = getReturnRouteWaypoint(state, s, target);
         const hostile = !fedNearby && !calmedByBait && !calmedByElement;
         if (hostile && d < attackRange && !waypoint) {
