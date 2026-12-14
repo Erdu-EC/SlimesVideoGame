@@ -6,7 +6,7 @@
 
 La aventura comienza con una pequeña colonia y una biocúpula. Cada expedición puede descubrir nuevas especies, pero el calor, el frío, el ácido y la energía limitada hacen que planificar el regreso sea tan importante como llegar lejos.
 
-> **Estado del proyecto:** prototipo web en desarrollo. Se ejecuta localmente en un navegador; este repositorio no anuncia una versión alojada públicamente.
+> 🚀 **¡Biosfera Viscosa se publica en AWS Amplify!**
 
 ## Una colonia que evoluciona con el mundo
 
@@ -50,16 +50,6 @@ Abre en el navegador la dirección local que indique Vite en la terminal. Para c
 pnpm build
 pnpm test
 ```
-
-## Despliegue manual en AWS Amplify
-
-El workflow `Deploy manually to AWS Amplify` publica únicamente cuando se inicia desde **Actions** en GitHub; no se ejecuta al hacer `push`. Configura estas variables en **Settings → Secrets and variables → Actions → Variables**:
-
-- `AMPLIFY_APP_ID`: ID de la app de Amplify Hosting.
-- `AWS_REGION`: región de la app.
-- `AWS_ROLE_ARN`: ARN de un rol IAM que GitHub Actions pueda asumir mediante OIDC.
-
-El rol necesita confiar en el proveedor OIDC `token.actions.githubusercontent.com`, limitado a este repositorio y al workflow iniciado desde `main`. Concede `amplify:CreateDeployment` y `amplify:StartDeployment` sobre `arn:aws:amplify:<region>:<account-id>:apps/<app-id>/branches/*`, y `amplify:GetJob` sobre los jobs de esas ramas (`.../branches/*/jobs/*`). En **Actions**, inicia el workflow desde `main` y especifica una rama ya existente de Amplify; el workflow compila esa rama y despliega el contenido de `dist`.
 
 ## Técnica y arquitectura
 
